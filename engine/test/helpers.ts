@@ -107,6 +107,17 @@ export class FakeChain implements ChainReader {
     this.check();
     return this.isPaused;
   }
+  emergency = 0n;
+  async emergencyUntil() {
+    this.check();
+    return this.emergency;
+  }
+  /** `${trader}:${marketId}` -> time of a live exit request. */
+  exitRequests = new Map<string, bigint>();
+  async exitRequestedAt(trader: Address, marketId: number) {
+    this.check();
+    return this.exitRequests.get(`${trader.toLowerCase()}:${marketId}`) ?? 0n;
+  }
   async maxPriceDeviationBps() {
     this.check();
     return this.deviationBps;

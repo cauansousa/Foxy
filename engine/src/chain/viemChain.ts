@@ -35,6 +35,13 @@ export class ViemChainReader implements ChainReader {
   paused(): Promise<boolean> {
     return this.client.readContract({ address: this.exchange, abi: exchangeAbi, functionName: "paused" });
   }
+  emergencyUntil(): Promise<bigint> {
+    return this.client.readContract({ address: this.exchange, abi: exchangeAbi, functionName: "emergencyUntil" });
+  }
+  async exitRequestedAt(trader: Address, marketId: number): Promise<bigint> {
+    const [requestedAt] = await this.client.readContract({ address: this.exchange, abi: exchangeAbi, functionName: "exitRequest", args: [trader, marketId] });
+    return requestedAt;
+  }
   maxPriceDeviationBps(): Promise<bigint> {
     return this.client.readContract({ address: this.exchange, abi: exchangeAbi, functionName: "maxPriceDeviationBps" });
   }

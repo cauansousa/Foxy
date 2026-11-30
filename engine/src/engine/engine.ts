@@ -6,7 +6,7 @@ import { BatchRevertedError, type Batch, type MatchResult, type Settler } from "
 import { Metrics } from "../metrics.ts";
 import type { Commit, DeadNonce, EngineStore, StoredMatch, StoredOrder } from "../store/types.ts";
 import { errMessage, silentLogger, type Address, type Hex, type Logger, type MarketConfig, type Match, type Order } from "../types.ts";
-import { attributeFromRevert, classifyFailure, priceBand, requiredCollateral, UNATTRIBUTED, type MarginMarket, type OpenExposure, type SideVerdict, type Verdict } from "./reconcile.ts";
+import { attributeFromRevert, classifyFailure, exitRequestVerdict, priceBand, requiredCollateral, UNATTRIBUTED, type MarginMarket, type OpenExposure, type SideVerdict, type Verdict } from "./reconcile.ts";
 
 export type OrderStatus =
   /** Resting, nothing matched yet. */
@@ -90,6 +90,8 @@ export type EngineErrorCode =
   | "PRICE_OUTSIDE_BAND"
   | "TRADER_SUSPENDED"
   | "EXCHANGE_PAUSED"
+  | "EXCHANGE_EMERGENCY"
+  | "EXIT_REQUESTED"
   | "MARKET_HALTED"
   | "DUPLICATE_ORDER"
   | "NONCE_CANCELLED"
@@ -118,6 +120,8 @@ const HTTP_STATUS: Record<EngineErrorCode, number> = {
   PRICE_OUTSIDE_BAND: 422,
   TRADER_SUSPENDED: 429,
   EXCHANGE_PAUSED: 503,
+  EXCHANGE_EMERGENCY: 503,
+  EXIT_REQUESTED: 409,
   MARKET_HALTED: 503,
   DUPLICATE_ORDER: 409,
   NONCE_CANCELLED: 409,
@@ -356,6 +360,8 @@ export class Engine extends EventEmitter<EngineEvents> {
   private readonly faults = new Map<string, number[]>();
   private readonly marketState = new Map<number, MarketState>();
   private exchangePaused = false;
+  /** Unix seconds until which the contract's emergency freeze is in force (0: none). */
+  private emergencyUntil = 0n;
   private bandBps: bigint | null = null;
   private chainStateAt = 0;
   private marketsAt = 0;
@@ -794,6 +800,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     try {
       this.bandBps ??= await this.timed(chain.maxPriceDeviationBps());
       this.exchangePaused = await this.timed(chain.paused());
+      this.emergencyUntil = await this.timed(chain.emergencyUntil());
       if (Date.now() - this.marketsAt >= this.marketRefreshMs) {
         for (const [marketId, old] of this.markets) {
           const fresh = await this.timed(chain.getMarket(marketId));
@@ -928,6 +935,8 @@ export class Engine extends EventEmitter<EngineEvents> {
   /** Current exchange-level view the engine matches under (for /health). */
   chainStatus(): {
     paused: boolean;
+    /** Unix seconds at which the emergency freeze in force ends; null if there is none. */
+    emergencyUntil: bigint | null;
     /** Seconds the chain's clock is (persistently) ahead of the host's and applied to expiry. */
     chainTimeLeadSec: bigint;
     /** Set (to the lead in seconds) when the clocks disagree too much: intake is halted. */
@@ -937,6 +946,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     if (!this.chain) return null;
     return {
       paused: this.exchangePaused,
+      emergencyUntil: this.inEmergency() ? this.emergencyUntil : null,
       chainTimeLeadSec: this.chainTimeLead,
       clockSkewSec: this.clockSkew,
       markets: [...this.marketState].map(([marketId, st]) => ({
@@ -1190,6 +1200,9 @@ export class Engine extends EventEmitter<EngineEvents> {
         const state = this.marketState.get(order.marketId)!;
         if (this.chain && state.index === null) {
           throw new EngineError("MARKET_HALTED", "no fresh index price for this market; not accepting orders");
+        }
+        if (this.inEmergency()) {
+          throw new EngineError("EXCHANGE_EMERGENCY", "the exchange is in an emergency freeze: nothing can trade until it ends");
         }
         if (this.exchangePaused && !order.reduceOnly) {
           throw new EngineError("EXCHANGE_PAUSED", "exchange is paused: only reduce-only orders are accepted");
@@ -1486,6 +1499,11 @@ export class Engine extends EventEmitter<EngineEvents> {
     }
   }
 
+  /** The contract is in its emergency freeze: every fill would fail. */
+  private inEmergency(): boolean {
+    return this.emergencyUntil > this.timeNow();
+  }
+
   /** "Now" for expiry purposes: the later of host time and chain time. */
   private timeNow(): bigint {
     return BigInt(this.clock()) + this.chainTimeLead;
@@ -1531,7 +1549,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       band: st?.band,
       reduceOnlyMakersOnly: this.exchangePaused || !this.markets.get(marketId)!.active,
     };
-    if (this.chain && st?.index === null && this.chainStateAt !== 0) {
+    if (this.inEmergency() || (this.chain && st?.index === null && this.chainStateAt !== 0)) {
       return { ...base, limit: () => 0n, limitReason: "halted" };
     }
     let room = this.oiHeadroom(marketId);
@@ -1653,6 +1671,12 @@ export class Engine extends EventEmitter<EngineEvents> {
           throw new EngineError("REDUCE_ONLY_EXCEEDS_POSITION", "the trader's reduce-only orders on this side would exceed the position they reduce");
         }
         return filled;
+      }
+
+      // The contract refuses fills that add to a position its trader has asked to exit.
+      const exitAt = await this.cachedRead(traderKey, `exit:${order.marketId}`, () => chain.exitRequestedAt(order.trader, order.marketId));
+      if (exitAt !== 0n) {
+        throw new EngineError("EXIT_REQUESTED", "the trader has an exit request in this market: only reduce-only orders are accepted there until it is cancelled or used");
       }
 
       const exposures: OpenExposure[] = this.liveOrders(traderKey)
@@ -1945,7 +1969,15 @@ export class Engine extends EventEmitter<EngineEvents> {
 
   private async classify(match: Match, reason: Hex): Promise<Verdict> {
     const exact = attributeFromRevert(match, reason);
-    if (exact) return exact;
+    if (exact) {
+      if (!this.chain) return exact;
+      try {
+        return (await exitRequestVerdict(match, exact, this.chain)) ?? exact;
+      } catch (e) {
+        this.log.warn("could not check exit requests for a failed match", { match: match.id, error: errMessage(e) });
+        return exact;
+      }
+    }
     if (!this.chain) return UNATTRIBUTED;
     try {
       return await classifyFailure(match, this.markets.get(match.marketId)!, this.chain);

@@ -89,6 +89,7 @@ export async function buildServer(engine: Engine, opts: ServerOptions = {}): Pro
     if (settlement.storeBroken) warnings.push("engine state cannot be written to the store; not accepting orders");
     const chain = engine.chainStatus();
     if (chain?.paused) warnings.push("exchange is paused");
+    if (chain && chain.emergencyUntil !== null) warnings.push(`emergency freeze until ${chain.emergencyUntil} (unix seconds): nothing can trade`);
     if (chain && chain.clockSkewSec !== null) {
       warnings.push(`chain time is ${chain.clockSkewSec} s ahead of the engine's clock: not accepting orders until the clocks agree`);
     }

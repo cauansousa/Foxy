@@ -17,6 +17,10 @@ export interface ChainReader {
   /** Timestamp of the latest block, unix seconds. */
   blockTimestamp(): Promise<bigint>;
   paused(): Promise<boolean>;
+  /** Unix seconds until which an emergency freeze is in force; 0 or a past time means none. */
+  emergencyUntil(): Promise<bigint>;
+  /** Unix seconds of the trader's live exit request in the market; 0n if none or run out. */
+  exitRequestedAt(trader: Address, marketId: number): Promise<bigint>;
   /** Half-width of the fill-price band around the index, in bps (immutable on-chain). */
   maxPriceDeviationBps(): Promise<bigint>;
   /** Base WAD per side. */

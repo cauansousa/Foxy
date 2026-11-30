@@ -60,10 +60,32 @@ const TRADER_ERROR_TEXT: Partial<Record<ErrorName, [string, "margin" | "reduce_o
   ReduceOnlyViolated: ["reduce-only order would not reduce the position", "reduce_only"],
 };
 
+const ONLY_REDUCING = "exchange paused or market inactive";
+
+/**
+ * `OnlyReducingAllowed` has a third cause besides a pause and an inactive market: a
+ * trader with a live exit request cannot add to that position, so its older orders
+ * that would add fail. That is that trader's doing, not a global condition: without
+ * this, such an order would stay in the book and fail every taker that reaches it.
+ * Returns null when neither side has such a request (then the global reading stands).
+ */
+export async function exitRequestVerdict(match: Match, verdict: Verdict, chain: ChainReader): Promise<Verdict | null> {
+  if (verdict.global !== ONLY_REDUCING) return null;
+  const side = async (order: Order): Promise<SideVerdict> => {
+    if ((await chain.exitRequestedAt(order.trader, order.marketId)) === 0n) return { atFault: false };
+    const position = await chain.positionSize(order.trader, order.marketId);
+    if (isReducing(position, order.isBuy, match.fillSize)) return { atFault: false };
+    return { atFault: true, reason: "the order would add to a position its trader has asked to exit" };
+  };
+  const [maker, taker] = await Promise.all([side(match.maker), side(match.taker)]);
+  return maker.atFault || taker.atFault ? { maker, taker } : null;
+}
+
 const GLOBAL_ERROR_TEXT: Partial<Record<ErrorName, string>> = {
   PriceOutOfBand: "fill price outside the oracle price band",
   StalePrice: "oracle price is stale",
-  OnlyReducingAllowed: "exchange paused or market inactive",
+  OnlyReducingAllowed: ONLY_REDUCING,
+  EmergencyActive: "exchange is in an emergency freeze",
   OpenInterestCapExceeded: "open-interest cap reached",
   SequencerDown: "L2 sequencer is down",
   SequencerGracePeriodNotOver: "L2 sequencer just came back (grace period)",

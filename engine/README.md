@@ -28,6 +28,12 @@ is below `KEEPER_MIN_FREE_COLLATERAL`. What it takes over it closes again throug
 (see "Keeper").
 
 `scripts/e2e-local.ts` runs a maker/taker round trip against a local node and a running engine.
+`scripts/exit-local.ts`, run right after it, exercises an exit request, the emergency freeze and
+a forced exit (it moves the node's clock four hours ahead: use a fresh node afterwards).
+An order resting from before its trader filed an exit request fails on-chain with
+`OnlyReducingAllowed` if it would add to the position; the engine then removes that order
+(reason "asked to exit") instead of treating the failure as a global condition. The
+keeper does not take exits over (`fillExit`) or use them.
 
 ## Layout
 
@@ -109,12 +115,14 @@ may conclude:
 | 409 | `NONCE_CANCELLED` | not_applied | the nonce is dead (cancelled off-chain or on-chain, below `minValidNonce`, or its order was closed) |
 | 409 | `NONCE_REUSED` | not_applied | a different order of this trader already uses the nonce |
 | 409 | `ALREADY_FILLED` | not_applied | fully filled on-chain |
+| 409 | `EXIT_REQUESTED` | not_applied | the trader has a live exit request (`requestExit`) in this market: only reduce-only orders are accepted there |
 | 422 | `POST_ONLY_WOULD_CROSS`, `PRICE_OUTSIDE_BAND` | not_applied | post-only order would take, or is on the wrong side of the band |
 | 422 | `INSUFFICIENT_MARGIN`, `REDUCE_ONLY_NO_POSITION`, `REDUCE_ONLY_EXCEEDS_POSITION` | not_applied | pre-trade checks |
 | 429 | `RATE_LIMITED` | not_applied | per IP (all routes, `Retry-After` set) or per trader (orders) |
 | 429 | `TRADER_SUSPENDED` | not_applied | too many of the trader's orders failed on-chain recently |
 | 503 | `CHAIN_UNAVAILABLE` | not_applied | chain unreadable, chain checks exceeded `INTAKE_TIMEOUT_MS`, or settlement stalled |
 | 503 | `MARKET_HALTED`, `EXCHANGE_PAUSED` | not_applied | no index price for the market / exchange paused (non-reduce-only orders) |
+| 503 | `EXCHANGE_EMERGENCY` | not_applied | the contract's emergency freeze is in force: no order is accepted and nothing is matched (`chain.emergencyUntil` in `GET /health`) |
 | 503 | `RECOVERING`, `SHUTTING_DOWN` | not_applied | engine starting up after a restart / shutting down |
 | 503 | `STORE_UNAVAILABLE` | not_applied | the engine cannot persist; for a cancel: the cancel was **not** recorded |
 | 503 | `STATE_UNKNOWN` | **unknown** | the order was processed but could not be persisted |
