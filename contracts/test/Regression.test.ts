@@ -287,7 +287,7 @@ describe("Review regressions", () => {
       // long opened 5% above the index, at the start of a funding period: the premium is
       // at the cap (10 bps per hour)
       await startNewFundingPeriodAtNextFill(f);
-      await ctx.settleOk([await ctx.trade(alice, bob, ONE, wad(52_500))]);
+      await ctx.settleOk([...(await ctx.feeVolume()), await ctx.trade(alice, bob, ONE, wad(52_500))]);
       const t0 = Number(await exchange.lastFundingTime(BTC));
       await time.setNextBlockTimestamp(t0 + HOUR - 1);
       await oracle.setPrice(BTC, BTC_PRICE);

@@ -38,7 +38,9 @@ The source of truth for the on-chain interface is
   against the index at that fill, `(price − index) / index`, clamped to the cap; the rate is
   the time-weighted average of those premiums over the period, with time before the first
   fill at zero and no fill counting for more than one interval. A market that trades at the
-  index, or does not trade, pays nothing. Nothing accrues while paused or in an inactive
+  index, or does not trade, pays nothing. The funding one side pays the other in a period
+  never exceeds the trading fees paid on that period's fills, so that setting the rate
+  with fills between one's own accounts costs at least what it moves. Nothing accrues while paused or in an inactive
   market. Accrued through a cumulative index, settled into balance whenever a position is
   touched.
 - Liquidation: anyone may take over a position of an account below maintenance margin at
@@ -53,11 +55,29 @@ The source of truth for the on-chain interface is
   Chainlink adapter for production, mock for tests/local.
 - Insurance fund: anyone may deposit USDC into it (`depositInsurance`); a deposit repays
   recorded bad debt first. There is no withdrawal.
-- Guardian: an account that can pause but not unpause, so pausing stays fast when the owner
-  sits behind a timelock.
+- Exit without the operator: a trader files `requestExit(marketId, maxSlippageBps)` on-chain.
+  After 10 minutes anyone may take the position over at the index price less that slippage
+  (`fillExit`, the taker needs its own margin). After 4 hours the trader may close against
+  any account holding the opposite side, at the index price and without its consent
+  (`forceExit`). The trader pays the taker fee and must pass the margin rule for reducing
+  trades; an exit sets no mark price and no funding premium. An account under maintenance
+  margin can neither exit, be closed against, nor close a position of its own by taking
+  somebody's exit: it is liquidated. While a request is live, fills cannot add to the
+  position or flip it. A request ends when the position closes, flips or grows, and three
+  days after it was made. `fillExit` takes the slippage the taker expects and reverts if
+  the request offers less. Exits need a fresh
+  index price.
+- Guardian: an account that can pause and start an emergency but not undo either, so both
+  stay fast when the owner sits behind a timelock.
+- Emergency (`startEmergency`, owner or guardian): for when the index price cannot be
+  trusted. Pauses and, for 24 hours, blocks every fill, liquidation and exit, and every
+  withdrawal by an account with an open position. Calling it again restarts the 24 hours,
+  so a feed that stays wrong can be kept frozen until the owner has replaced it; the owner
+  can end it at any time. Exits therefore protect a trader against the operator, not
+  against the owner and guardian acting together.
 - Admin: owner adds/updates markets, sets operators, fee recipient, pause. Pause blocks
-  settlement of position-increasing matches; deposits, withdrawals, cancels and
-  liquidations stay open.
+  settlement of position-increasing matches; deposits, withdrawals, cancels,
+  liquidations and exits stay open.
 
 ## Engine API (default port 8080)
 

@@ -241,8 +241,8 @@ including each refusal.
 - **Traders** keep custody in the sense that no balance or position changes without their
   EIP-712 signature, except through funding, liquidation (when under maintenance margin)
   and fees. They can always cancel on-chain and withdraw free collateral without the
-  operator. They cannot close a position without the operator (there is no on-chain order
-  book or forced exit).
+  operator. They can leave a position without the operator through an exit request (see
+  "Traders against the operator" below); there is no on-chain order book.
 - **Operator** (allowlisted): chooses which signed orders are matched, in which order, and
   which side is the maker (i.e. which of two crossing limit prices is used). It can censor
   and it can move the mark price with small fills, but it cannot exceed any signed limit,
@@ -256,9 +256,16 @@ including each refusal.
   and pause. Raising the maintenance margin makes accounts liquidatable, so the owner can
   effectively take traders' margin; it must be a multisig behind a timelock. Ownership
   moves in two steps (`Ownable2Step`): the new owner has to accept.
-- **Guardian**: can pause, nothing else, and cannot unpause. A malicious guardian can
-  halt new position-taking until the owner (through the timelock, if any) unpauses and
-  replaces it.
+- **Guardian**: can pause and start an emergency, nothing else, and cannot undo either. A
+  malicious guardian can halt new position-taking, and by renewing the emergency every 24
+  hours it can keep every fill, liquidation, exit and withdrawal by accounts with
+  positions frozen, until the owner (through the timelock, if any) ends it and replaces
+  the guardian. It cannot take anything.
+- **Traders against the operator**: a trader does not need the operator to leave.
+  `requestExit`, then `fillExit` by any taker after 10 minutes or `forceExit` against an
+  account on the other side after 4 hours (see `docs/SPEC.md`). This is no protection
+  against the owner: owner and guardian together can freeze exits for as long as a
+  scheduled change needs to take effect.
 - **Oracle**: fully trusted. A wrong price lets positions be opened, liquidated and profits
   withdrawn at that price. The exchange's owner can replace the oracle; the Chainlink
   adapter's owner chooses the feeds, their staleness limits and the sequencer uptime
@@ -278,7 +285,39 @@ including each refusal.
   somebody volunteers to repay it through `depositInsurance`. The insurance fund cannot
   be withdrawn or redeployed.
 - **No emergency settlement**: there is no mode in which users can exit a market whose
-  price never comes back (see Oracle below).
+  price never comes back (see Oracle below). Exits and the emergency freeze both need
+  the oracle to answer.
+- **A forced exit takes a position away from somebody.** `forceExit` reduces a
+  counterparty chosen by the caller at the index price. That account loses no value, but
+  it loses the position (and a hedge, if it was one). A request lasts three days and can
+  be renewed, so a trader who keeps one on file has the option armed most of the time,
+  and can use it at a moment when the index lags the market. Market makers must expect it.
+- **The liquidation-first rule for exits looks at one moment.** A liquidatable account
+  can deposit, exit and withdraw again (in one transaction, with borrowed USDC, if it is
+  a contract), paying the taker fee instead of the liquidation penalty. No deficit can
+  arise this way, and adding margin before closing is allowed anyway, but with `forceExit`
+  the close is against an account that did not agree to it.
+- **A live exit request blocks the trader's own orders that would add to the position**
+  in that market (they fail with `OnlyReducingAllowed`) until it is cancelled, used up
+  or three days old. The engine refuses such orders at intake and drops older ones when they fail.
+- **A forced exit can be dodged.** The counterparty is valued first, which needs a fresh
+  price in every market it holds, and it must not be liquidatable. An account that keeps
+  a dust position in a market whose feed is down cannot be closed against until that
+  feed is back, and one under maintenance margin has to be liquidated instead.
+- **The emergency freeze is a judgment call and is not retroactive.** A withdrawal made in
+  the same block as a wrong price is gone before anyone can react; there is still no
+  bound on how far one oracle update may move. While it lasts nobody is liquidated, so a
+  real price move during a freeze turns into bad debt, and accounts with positions cannot
+  withdraw anything, also not cash they do not need as margin. It has to be renewed
+  every 24 hours by hand; if nobody does, a wrong price is live again.
+- **Exits, the emergency freeze and the funding fee bound were added after the three
+  review rounds** and have only the tests in
+  `test/ExitEmergency.test.ts`. Two automated reviews found six defects in the first
+  version and five more in the fixes (tests "review ..." and "second review ..."); the
+  last fixes have not been reviewed, and the
+  randomized invariant test does not exercise exits or emergencies.
+- **Contract size**: the Exchange is 24.4 kB of the 24.576 kB limit (165 bytes left). The next feature
+  needs code moved out (a library, or a second contract).
 - **Underwater accounts pay no liquidation reward** (the penalty is capped at the account's
   value), so nobody but a protocol-run keeper has a reason to liquidate them.
 - **Liquidators take inventory**: they receive the position at the index price and must
@@ -287,9 +326,19 @@ including each refusal.
 - **Funding is driven by fills, not by an order-book price.** A fill shortly before an
   accrual, a far-off fill, a stale last trade or a pause can no longer steer it, but in a
   thin market whoever trades alone still sets the premium: a fill above the index early
-  in an otherwise quiet period carries that period at up to the capped rate, and
-  repeating it every hour costs only fees on the minimum size. An impact/mid price from
-  the book would be needed to close this. The rate found at accrual is charged on every
+  in an otherwise quiet period carries that period at up to the capped rate. What stops
+  this from paying is the **fee bound**: the funding one side pays the other in a period
+  never exceeds the trading fees paid on that period's fills, so moving funding with
+  fills between one's own accounts costs at least what all receivers collect. Three
+  consequences: (1) it makes the manipulation unprofitable, not impossible, and somebody
+  willing to lose the fees can still make one side pay; (2) it does not hold against
+  whoever receives the fees, so the fee recipient must not be the operator, and with
+  zero fees there is no funding at all; (3) a market that trades little compared with
+  its open interest pays almost no funding even when the premium is real (at the default
+  7 bps of fees, the full 10 bps cap needs an hourly volume of 1.4 times the open
+  interest), so there funding does little to pull the price back to the index. An
+  impact/mid price from the book would be needed to do better. The rate found at accrual
+  is charged on every
   position open at that moment, also one opened just before it. Funding is not charged
   for time beyond 8 hours without an accrual, nor while the index price is stale, and
   anyone may trigger that zero-rate accrual while the oracle is stale.
@@ -344,8 +393,8 @@ including each refusal.
 - The timelock is optional (`TIMELOCK_DELAY_SECONDS`); nothing in the contracts enforces
   a delay, and a deployment without it leaves the multisig as direct owner, with the
   deployer key as owner until the multisig has accepted (`check-deployment.ts` tells).
-  With a timelock, oracle and feed recovery also wait out the delay; there is no faster
-  emergency path than pausing.
+  With a timelock, oracle and feed recovery also wait out the delay; the faster paths are
+  pausing and the 24-hour emergency freeze, neither of which fixes the price.
 - The testnet deployment script has only run against a local node with stand-in
   contracts. It has not run against Arbitrum Sepolia, and source verification
   (`hardhat verify`) has not been tried. There is no mainnet deployment script.

@@ -26,6 +26,11 @@ export const CANCEL_TYPES = {
   ],
 } as const;
 
+/** Exchange.EXIT_DELAY / FORCED_EXIT_DELAY / EXIT_REQUEST_LIFETIME, seconds after requestExit. */
+export const EXIT_DELAY_SECONDS = 600n;
+export const FORCED_EXIT_DELAY_SECONDS = 14_400n;
+export const EXIT_REQUEST_LIFETIME_SECONDS = 259_200n;
+
 export const WAD = 10n ** 18n;
 export const USDC_DECIMALS = 6;
 export const BPS = 10_000n;
@@ -60,10 +65,19 @@ export const EXCHANGE_ABI = [
   "event GuardianUpdated(address indexed guardian)",
   "event OperatorUpdated(address indexed operator, bool allowed)",
   "event Paused(bool paused)",
+  "event EmergencyStarted(uint64 until)",
+  "event EmergencyEnded()",
+  "event ExitRequested(address indexed trader, uint32 indexed marketId, uint16 maxSlippageBps, uint64 requestedAt)",
+  "event ExitCancelled(address indexed trader, uint32 indexed marketId)",
+  "event Exit(uint32 indexed marketId, address indexed trader, address indexed counterparty, int256 size, uint256 price, uint256 fee, bool forced)",
   "function deposit(uint256 amount)",
   "function withdraw(uint256 amount)",
   "function cancelOrder(uint256 nonce)",
   "function cancelAllOrders(uint256 newMinValidNonce)",
+  "function requestExit(uint32 marketId, uint16 maxSlippageBps)",
+  "function cancelExit(uint32 marketId)",
+  "function fillExit(address trader, uint32 marketId, uint256 maxSize, uint16 minSlippageBps)",
+  "function forceExit(uint32 marketId, address counterparty, uint256 maxSize)",
   "function depositInsurance(uint256 amount)",
   "function settleMatches(Match[] matches)",
   "function liquidate(address trader, uint32 marketId, uint256 maxSize)",
@@ -76,6 +90,8 @@ export const EXCHANGE_ABI = [
   "function accountValue(address trader) view returns (int256)",
   "function marginRequirement(address trader) view returns (uint256 initial, uint256 maintenance)",
   "function freeCollateral(address trader) view returns (uint256)",
+  "function exitRequest(address trader, uint32 marketId) view returns (uint64 requestedAt, uint16 maxSlippageBps)",
+  "function emergencyUntil() view returns (uint64)",
   "function isLiquidatable(address trader) view returns (bool)",
   "function indexPrice(uint32 marketId) view returns (uint256)",
   "function markPrice(uint32 marketId) view returns (uint256)",
@@ -99,6 +115,10 @@ export const EXCHANGE_ABI = [
   "function maxPriceDeviationBps() view returns (uint256)",
   "function totalBadDebt() view returns (uint256)",
   "function isLiquidatableIn(address trader, uint32 marketId) view returns (bool)",
+  "function startEmergency()",
+  "function endEmergency()",
+  "function EXIT_DELAY() view returns (uint256)",
+  "function FORCED_EXIT_DELAY() view returns (uint256)",
   "function MATCH_GAS_BASE() view returns (uint256)",
   "function MATCH_GAS_PER_MARKET() view returns (uint256)",
   "error InsufficientMargin(address trader)",
@@ -107,6 +127,13 @@ export const EXCHANGE_ABI = [
   "error PriceOutOfBand(uint256 price, uint256 index)",
   "error StalePrice(uint32 marketId)",
   "error OnlyReducingAllowed()",
+  "error EmergencyActive()",
+  "error AccountLiquidatable(address trader)",
+  "error NoExitRequest()",
+  "error ExitNotReady()",
+  "error NoOppositePosition()",
+  "error SlippageTooHigh()",
+  "error PriceNotCrossed()",
   "error OpenInterestCapExceeded()",
   "error FillTooSmall()",
   "error InsufficientGas()",

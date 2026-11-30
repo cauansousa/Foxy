@@ -256,7 +256,7 @@ describe("Review 3 regressions", () => {
       const { exchange, oracle, ctx, alice, bob } = f;
       for (const s of [alice, bob]) await exchange.connect(s).deposit(usdc(100_000));
       await startNewFundingPeriodAtNextFill(f);
-      await ctx.settleOk([await ctx.trade(alice, bob, ONE, wad(50_500))]); // +1%: at the cap
+      await ctx.settleOk([...(await ctx.feeVolume()), await ctx.trade(alice, bob, ONE, wad(50_500))]); // +1%: at the cap
       const t0 = Number(await exchange.lastFundingTime(BTC));
 
       // paused after 30 minutes: both markets' periods are closed, BTC for half an hour at the cap
@@ -286,9 +286,9 @@ describe("Review 3 regressions", () => {
       await exchange.updateFunding(BTC);
       expect(await exchange.cumulativeFunding(BTC)).to.equal(wad(25));
       // funding works again with new fills
-      const m = await ctx.trade(alice, bob, wad("0.01"), wad(50_500));
+      const m = [...(await ctx.feeVolume()), await ctx.trade(alice, bob, wad("0.01"), wad(50_500))];
       await time.setNextBlockTimestamp(t1 + HOUR + 1);
-      await ctx.settleOk([m]);
+      await ctx.settleOk(m);
       await time.setNextBlockTimestamp(t1 + 2 * HOUR - 1);
       await oracle.setPrice(BTC, BTC_PRICE);
       await time.setNextBlockTimestamp(t1 + 2 * HOUR);
@@ -359,7 +359,7 @@ describe("Review 3 regressions", () => {
       const { exchange, oracle, ctx, alice, bob } = f;
       for (const s of [alice, bob]) await exchange.connect(s).deposit(usdc(100_000));
       await startNewFundingPeriodAtNextFill(f);
-      await ctx.settleOk([await ctx.trade(alice, bob, ONE, wad(52_500))]);
+      await ctx.settleOk([...(await ctx.feeVolume()), await ctx.trade(alice, bob, ONE, wad(52_500))]);
       const t0 = Number(await exchange.lastFundingTime(BTC));
       const before = await exchange.accountValue(alice.address);
       await time.setNextBlockTimestamp(t0 + 8 * HOUR - 1);

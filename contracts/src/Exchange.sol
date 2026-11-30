@@ -86,6 +86,17 @@ contract Exchange is IExchange, Ownable2Step, ReentrancyGuard, EIP712 {
     ///      3.6M at MAX_MARKETS. The headroom is for real Chainlink feeds, which sit
     ///      behind a proxy and cost more per read than the mock aggregators, and for the
     ///      1/64 of gas withheld from the inner call. Re-measure on a fork before mainnet.
+    /// @notice Time after `requestExit` before anyone may take the position over
+    ///         (`fillExit`).
+    uint256 public constant EXIT_DELAY = 10 minutes;
+    /// @notice Time after `requestExit` before the trader may close against a
+    ///         counterparty of its choice (`forceExit`).
+    uint256 public constant FORCED_EXIT_DELAY = 4 hours;
+    /// @notice A request can be used until this long after it was made; then a new one
+    ///         is needed, with a new wait.
+    uint256 public constant EXIT_REQUEST_LIFETIME = 3 days;
+    /// @notice How long an emergency lasts unless it is renewed, or ended by the owner.
+    uint256 public constant EMERGENCY_DURATION = 24 hours;
     uint256 public constant MATCH_GAS_BASE = 400_000;
     uint256 public constant MATCH_GAS_PER_MARKET = 200_000;
 
@@ -123,6 +134,8 @@ contract Exchange is IExchange, Ownable2Step, ReentrancyGuard, EIP712 {
         // --- one slot ---
         int128 lastPremium; // (price - index) / index of the last fill, WAD, at the index of that moment
         int128 premiumTimeSum; // sum of premium * seconds over the completed segments (for markTwap)
+        // Trading fees (USDC units) paid on this period's recorded fills; bounds its funding.
+        uint256 periodFees;
     }
 
     Market[] private _markets;
@@ -145,6 +158,17 @@ contract Exchange is IExchange, Ownable2Step, ReentrancyGuard, EIP712 {
     /// @notice Account that may pause, but not unpause (see `setPaused`).
     address public guardian;
     bool public paused;
+    /// @inheritdoc IExchange
+    uint64 public emergencyUntil;
+
+    struct ExitRequest {
+        uint64 requestedAt; // 0 = none
+        uint16 maxSlippageBps;
+    }
+
+    /// @dev Cleared whenever the position closes, flips or grows (see _changePosition), so
+    ///      a request never covers more than the position it was made for.
+    mapping(address trader => mapping(uint32 marketId => ExitRequest)) private _exitRequests;
 
     // ---------------------------------------------------- additional events
     event FeeRecipientUpdated(address indexed feeRecipient);
@@ -191,6 +215,13 @@ contract Exchange is IExchange, Ownable2Step, ReentrancyGuard, EIP712 {
     error NoPosition();
     error NotLiquidatable();
     error SelfLiquidation();
+    error EmergencyActive();
+    error AccountLiquidatable(address trader);
+    error NoEmergency();
+    error SlippageTooHigh();
+    error NoExitRequest();
+    error ExitNotReady();
+    error NoOppositePosition();
 
     // ---------------------------------------------------------- constructor
     /// @param collateral_ USDC (must have 6 decimals and no transfer fee).
@@ -290,7 +321,7 @@ contract Exchange is IExchange, Ownable2Step, ReentrancyGuard, EIP712 {
     }
 
     /// @notice While paused: only fills that reduce both sides' positions, and no funding.
-    ///         Deposits, withdrawals, cancels and liquidations stay open.
+    ///         Deposits, withdrawals, cancels, liquidations and exits stay open.
     ///         Pausing: owner or guardian. Unpausing: owner only.
     /// @dev Funding is suspended while paused: with opening trades blocked, the accounts
     ///      that can still trade (reducing against each other) would set the rate
@@ -300,12 +331,52 @@ contract Exchange is IExchange, Ownable2Step, ReentrancyGuard, EIP712 {
         if (msg.sender != owner() && !(paused_ && msg.sender == guardian)) {
             revert OwnableUnauthorizedAccount(msg.sender);
         }
+        // An emergency is a stricter pause; end it first.
+        if (!paused_ && _inEmergency()) revert EmergencyActive();
+        _setPaused(paused_);
+    }
+
+    function _setPaused(bool paused_) private {
         if (paused != paused_) {
             uint256 count = _markets.length;
             for (uint32 marketId = 0; marketId < count; ++marketId) _closeFundingPeriod(marketId, true);
             paused = paused_;
         }
         emit Paused(paused_);
+    }
+
+    /// @notice Freeze for when the index price cannot be trusted. Owner or guardian.
+    ///         Pauses the exchange and, for EMERGENCY_DURATION:
+    ///          - no fills, liquidations or exits, so nothing is realized or seized at
+    ///            the suspect price;
+    ///          - accounts with an open position cannot withdraw (see `withdraw`).
+    ///         Deposits, cancels, exit requests and withdrawals by accounts without
+    ///         positions stay open.
+    /// @dev It ends by itself after EMERGENCY_DURATION unless it is called again, which
+    ///      restarts the clock: a feed that stays wrong can be kept frozen until the
+    ///      owner has replaced it, however long its timelock is. The price of that is
+    ///      that whoever holds the guardian key can keep positions and their collateral
+    ///      locked for as long as it keeps calling, until the owner removes it; it cannot
+    ///      take anything. The pause stays until the owner lifts it.
+    ///      Cost: an account that goes under water during the freeze is not liquidated
+    ///      until it ends. Nothing here undoes what happened before it was called.
+    function startEmergency() external {
+        if (msg.sender != owner() && msg.sender != guardian) revert OwnableUnauthorizedAccount(msg.sender);
+        _setPaused(true);
+        uint64 until = uint64(block.timestamp + EMERGENCY_DURATION);
+        emergencyUntil = until;
+        emit EmergencyStarted(until);
+    }
+
+    /// @notice End an emergency early. The exchange stays paused.
+    function endEmergency() external onlyOwner {
+        if (!_inEmergency()) revert NoEmergency();
+        emergencyUntil = uint64(block.timestamp);
+        emit EmergencyEnded();
+    }
+
+    function _inEmergency() private view returns (bool) {
+        return block.timestamp < emergencyUntil;
     }
 
     function _validateMarket(Market calldata market) private view {
@@ -354,10 +425,15 @@ contract Exchange is IExchange, Ownable2Step, ReentrancyGuard, EIP712 {
     ///      oracle prices for all of them; an account without positions needs no oracle.
     ///      Funding that is due in the account's markets is accrued first, so that it
     ///      cannot be withdrawn just before it is charged.
+    ///      During an emergency an account with an open position cannot withdraw at all:
+    ///      both its profit and its margin requirement would come from a price that is
+    ///      not trusted (too high inflates the profit of longs, too low shrinks the
+    ///      requirement of shorts, and the other way round).
     function withdraw(uint256 amount) external nonReentrant {
         if (amount == 0) revert ZeroAmount();
         _accrueFundingOf(msg.sender);
         Health memory h = _health(msg.sender);
+        if (h.positions != 0 && _inEmergency()) revert EmergencyActive();
         if (h.value < (amount + h.initial).toInt256()) revert InsufficientFreeCollateral();
         _balances[msg.sender] -= amount.toInt256();
         _collateral.safeTransfer(msg.sender, amount);
@@ -435,6 +511,7 @@ contract Exchange is IExchange, Ownable2Step, ReentrancyGuard, EIP712 {
     /// @notice Settles one match. Only callable by this contract, from `settleMatches`.
     function executeMatch(Match calldata m) external {
         if (msg.sender != address(this)) revert OnlySelf();
+        if (_inEmergency()) revert EmergencyActive();
 
         uint32 marketId = m.maker.marketId;
         if (m.taker.marketId != marketId) revert MarketMismatch();
@@ -481,6 +558,8 @@ contract Exchange is IExchange, Ownable2Step, ReentrancyGuard, EIP712 {
         }
         _requireMarginAfterTrade(m.maker.trader, maker.oldSize, maker.newSize, maker.marginBefore);
         _requireMarginAfterTrade(m.taker.trader, taker.oldSize, taker.newSize, taker.marginBefore);
+        // Only fills that count as funding observations (see _recordFill) add to the bound.
+        if (state.periodFirstFillTime != 0) state.periodFees += maker.fee + taker.fee;
 
         emit Fill(
             marketId,
@@ -530,7 +609,11 @@ contract Exchange is IExchange, Ownable2Step, ReentrancyGuard, EIP712 {
 
         bool reducing = _isReduction(r.oldSize, r.newSize);
         if (order.reduceOnly && !reducing) revert ReduceOnlyViolated(trader);
-        if ((paused || !market.active) && !reducing) revert OnlyReducingAllowed();
+        // ... nor while the trader has asked to leave this market: otherwise a small fill
+        // of an old order would make the position grow and void the request.
+        if ((paused || !market.active || _liveExitRequest(trader, marketId) != 0) && !reducing) {
+            revert OnlyReducingAllowed();
+        }
         r.smallFillAllowed = filled == order.size || (r.newSize == 0 && r.oldSize != 0);
 
         r.marginBefore = _marginBeforeTrade(trader, r.oldSize, r.newSize);
@@ -564,6 +647,7 @@ contract Exchange is IExchange, Ownable2Step, ReentrancyGuard, EIP712 {
     ///      The liquidator's own margin check always requires fresh prices.
     function liquidate(address trader, uint32 marketId, uint256 maxSize) external nonReentrant {
         if (trader == msg.sender) revert SelfLiquidation();
+        if (_inEmergency()) revert EmergencyActive();
         _requireMarket(marketId);
         _accrueFunding(marketId);
         _accrueFundingOf(trader);
@@ -642,6 +726,144 @@ contract Exchange is IExchange, Ownable2Step, ReentrancyGuard, EIP712 {
         }
     }
 
+    // ================================================================ exits
+    //
+    // A way out of a position that does not depend on the operator. The trader files a
+    // request on-chain; from then on
+    //  - after EXIT_DELAY anyone may take the position (or part of it) over at the index
+    //    price, less the slippage the trader offered (`fillExit`);
+    //  - after FORCED_EXIT_DELAY the trader may close against any account that holds the
+    //    opposite side, at the index price, without that account's consent (`forceExit`).
+    // In both cases the trader pays the taker fee and must pass the margin rule for
+    // reducing trades. An account under maintenance margin can neither exit nor be
+    // closed against: it is for liquidation, with its penalty and its handling of a
+    // deficit. Exits are not fills: they set no mark price and no funding
+    // premium. They work while paused and in inactive markets, but not during an
+    // emergency. They need a fresh index price.
+
+    /// @dev Time of the trader's exit request in a market, 0 if there is none or it has
+    ///      run out.
+    function _liveExitRequest(address trader, uint32 marketId) private view returns (uint256 requestedAt) {
+        requestedAt = _exitRequests[trader][marketId].requestedAt;
+        if (block.timestamp > requestedAt + EXIT_REQUEST_LIFETIME) requestedAt = 0;
+    }
+
+    /// @inheritdoc IExchange
+    /// @dev Calling again changes the slippage and keeps the clock, unless the request
+    ///      has run out. While a request is live, fills cannot add to the position.
+    function requestExit(uint32 marketId, uint16 maxSlippageBps) external {
+        _requireMarket(marketId);
+        if (_positions[msg.sender][marketId].size == 0) revert NoPosition();
+        if (maxSlippageBps > maxPriceDeviationBps) revert SlippageTooHigh();
+        ExitRequest storage request = _exitRequests[msg.sender][marketId];
+        if (_liveExitRequest(msg.sender, marketId) == 0) request.requestedAt = uint64(block.timestamp);
+        request.maxSlippageBps = maxSlippageBps;
+        emit ExitRequested(msg.sender, marketId, maxSlippageBps, request.requestedAt);
+    }
+
+    /// @inheritdoc IExchange
+    function cancelExit(uint32 marketId) external {
+        if (_exitRequests[msg.sender][marketId].requestedAt == 0) revert NoExitRequest();
+        delete _exitRequests[msg.sender][marketId];
+        emit ExitCancelled(msg.sender, marketId);
+    }
+
+    /// @inheritdoc IExchange
+    /// @dev The caller becomes the counterparty, like a liquidator, so it needs
+    ///      collateral of its own and must satisfy the usual margin rule afterwards.
+    ///      `minSlippageBps` protects it from a request that was changed in the meantime.
+    function fillExit(
+        address trader,
+        uint32 marketId,
+        uint256 maxSize,
+        uint16 minSlippageBps
+    ) external nonReentrant {
+        if (trader == msg.sender) revert SelfTrade();
+        if (_exitRequests[trader][marketId].maxSlippageBps < minSlippageBps) revert PriceNotCrossed();
+        _exit(trader, msg.sender, marketId, maxSize, false);
+    }
+
+    /// @inheritdoc IExchange
+    /// @dev The counterparty's position shrinks at the index price and it pays no fee:
+    ///      its account value does not change (bar rounding) and its margin requirement
+    ///      falls, so no margin check applies to it after the trade. What it loses is the
+    ///      position. It must not be liquidatable, and like every valuation this needs a
+    ///      fresh price in each market it holds.
+    function forceExit(uint32 marketId, address counterparty, uint256 maxSize) external nonReentrant {
+        if (counterparty == msg.sender) revert SelfTrade();
+        _exit(msg.sender, counterparty, marketId, maxSize, true);
+    }
+
+    function _exit(address trader, address other, uint32 marketId, uint256 maxSize, bool forced) private {
+        if (_inEmergency()) revert EmergencyActive();
+        _requireMarket(marketId);
+        uint256 price;
+        {
+            ExitRequest storage request = _exitRequests[trader][marketId];
+            uint256 requestedAt = _liveExitRequest(trader, marketId);
+            if (requestedAt == 0) revert NoExitRequest();
+            if (block.timestamp < requestedAt + (forced ? FORCED_EXIT_DELAY : EXIT_DELAY)) revert ExitNotReady();
+            price = _price(marketId);
+            _marketState[marketId].lastGoodPrice = price.toUint128();
+            // A voluntary taker is paid the slippage: the trader sells below, or buys
+            // above, the index.
+            if (!forced) {
+                uint256 slippage = request.maxSlippageBps;
+                price = _positions[trader][marketId].size > 0
+                    ? (price * (BPS - slippage)) / BPS
+                    : Math.mulDiv(price, BPS + slippage, BPS, Math.Rounding.Ceil);
+            }
+        }
+
+        _accrueFunding(marketId);
+        _accrueFundingOf(trader);
+        _accrueFundingOf(other);
+        _settleFunding(trader, marketId);
+        _settleFunding(other, marketId);
+
+        // A request only exists while the position is open, so oldSize is not zero.
+        int256 oldSize = _positions[trader][marketId].size;
+        int256 otherOld = _positions[other][marketId].size;
+        uint256 closeSize = Math.min(maxSize, _abs(oldSize));
+        if (forced) {
+            if (otherOld == 0 || (otherOld > 0) == (oldSize > 0)) revert NoOppositePosition();
+            closeSize = Math.min(closeSize, _abs(otherOld));
+        }
+        if (closeSize == 0) revert ZeroAmount();
+        // Signed size moved from the trader to the other account.
+        int256 moved = oldSize > 0 ? closeSize.toInt256() : -closeSize.toInt256();
+
+        MarginBefore memory traderBefore = _marginBeforeTrade(trader, oldSize, oldSize - moved);
+        MarginBefore memory otherBefore = _marginBeforeTrade(other, otherOld, otherOld + moved);
+        // Liquidation comes first: for the trader, and for the other account whenever
+        // the exit reduces its position too (always when forced; a taker that closes a
+        // position of its own by taking this one). Both were valued just above. This
+        // looks at the moment of the call only: an account can add margin, exit and
+        // withdraw again.
+        if (traderBefore.value < traderBefore.maintenance.toInt256()) revert AccountLiquidatable(trader);
+        if (otherBefore.applies && otherBefore.value < otherBefore.maintenance.toInt256()) {
+            revert AccountLiquidatable(other);
+        }
+        _changePosition(trader, marketId, -moved, price);
+        _changePosition(other, marketId, moved, price);
+
+        uint256 fee = Math.mulDiv(
+            Math.mulDiv(closeSize, price, NOTIONAL_SCALE, Math.Rounding.Ceil),
+            _markets[marketId].takerFeeBps,
+            BPS,
+            Math.Rounding.Ceil
+        );
+        if (fee != 0) {
+            _balances[trader] -= fee.toInt256();
+            _balances[feeRecipient] += fee.toInt256();
+        }
+
+        _requireMarginAfterTrade(trader, oldSize, oldSize - moved, traderBefore);
+        if (!forced) _requireMarginAfterTrade(other, otherOld, otherOld + moved, otherBefore);
+
+        emit Exit(marketId, trader, other, moved, price, fee, forced);
+    }
+
     /// @inheritdoc IExchange
     function updateFunding(uint32 marketId) external {
         _requireMarket(marketId);
@@ -680,7 +902,7 @@ contract Exchange is IExchange, Ownable2Step, ReentrancyGuard, EIP712 {
         if (usable) {
             state.lastGoodPrice = index.toUint128();
             if (!_fundingSuspended(marketId)) {
-                rateWad = _fundingRate(state);
+                rateWad = _fundingRate(state, index);
                 uint256 charged = elapsed > MAX_FUNDING_ELAPSED ? MAX_FUNDING_ELAPSED : elapsed;
                 state.cumulativeFunding +=
                     (index.toInt256() * rateWad * charged.toInt256()) /
@@ -694,6 +916,7 @@ contract Exchange is IExchange, Ownable2Step, ReentrancyGuard, EIP712 {
             state.periodFirstFillTime = 0;
             state.cappedPremiumTimeSum = 0;
             state.premiumTimeSum = 0;
+            state.periodFees = 0;
         }
         emit FundingUpdated(marketId, rateWad / BPS_WAD, state.cumulativeFunding, block.timestamp);
     }
@@ -776,11 +999,33 @@ contract Exchange is IExchange, Ownable2Step, ReentrancyGuard, EIP712 {
     ///         drifts while trades happen at the index produces no funding.
     ///      A fill early in an otherwise quiet period does carry that period (see README,
     ///      known limitations).
-    function _fundingRate(MarketState storage state) private view returns (int256) {
+    ///
+    ///      Fee bound. Fills between accounts of one owner can put any premium within the
+    ///      band on record, so the rate is also limited by what the period's fills cost:
+    ///      the funding that one side pays the other when the period is accrued now,
+    ///        open interest * index * rate * charged time / 1 hour,
+    ///      never exceeds the trading fees paid on the period's fills. Whoever moves
+    ///      funding by trading with itself pays at least as much in fees as all accounts
+    ///      on the receiving side collect together. A market that trades little compared
+    ///      with its open interest therefore pays little funding, whatever the premium.
+    function _fundingRate(MarketState storage state, uint256 index) private view returns (int256 rate) {
         uint256 period = block.timestamp - state.lastFundingTime;
         if (state.periodFirstFillTime == 0 || period == 0) return 0;
         int256 weight = _lastFillWeight(state).toInt256();
-        return (int256(state.cappedPremiumTimeSum) + _capPremium(state.lastPremium) * weight) / period.toInt256();
+        rate = (int256(state.cappedPremiumTimeSum) + _capPremium(state.lastPremium) * weight) / period.toInt256();
+
+        uint256 longs = state.longOpenInterest;
+        if (longs == 0) return rate; // nobody pays
+        // fees (1e6) * 1e30 / (size (1e18) * price (1e18)) is a plain fraction; * 1e18 = WAD.
+        int256 bound = Math
+            .mulDiv(
+                state.periodFees * FUNDING_INTERVAL,
+                NOTIONAL_SCALE * uint256(WAD),
+                longs * index * Math.min(period, MAX_FUNDING_ELAPSED)
+            )
+            .toInt256();
+        if (rate > bound) return bound;
+        if (rate < -bound) return -bound;
     }
 
     /// @dev Accrues funding in every market in which the account has a position.
@@ -835,6 +1080,11 @@ contract Exchange is IExchange, Ownable2Step, ReentrancyGuard, EIP712 {
             _balances[trader] += _reducePosition(position, _abs(delta), price);
         }
         position.size = newSize;
+        // An exit request does not outlive the position it was made for, and does not
+        // extend to size added later: only a partial reduction keeps it.
+        if (oldSize != 0 && (newSize == 0 || !_isReduction(oldSize, newSize))) {
+            if (_exitRequests[trader][marketId].requestedAt != 0) delete _exitRequests[trader][marketId];
+        }
 
         MarketState storage state = _marketState[marketId];
         if (oldSize > 0) state.longOpenInterest -= uint256(oldSize);
@@ -1089,7 +1339,13 @@ contract Exchange is IExchange, Ownable2Step, ReentrancyGuard, EIP712 {
     function freeCollateral(address trader) external view returns (uint256) {
         Health memory h = _health(trader);
         int256 free = h.value - h.initial.toInt256();
-        return free > 0 ? uint256(free) : 0;
+        return free > 0 && !(h.positions != 0 && _inEmergency()) ? uint256(free) : 0;
+    }
+
+    /// @inheritdoc IExchange
+    function exitRequest(address trader, uint32 marketId) external view returns (uint64, uint16) {
+        uint256 requestedAt = _liveExitRequest(trader, marketId);
+        return (uint64(requestedAt), requestedAt == 0 ? 0 : _exitRequests[trader][marketId].maxSlippageBps);
     }
 
     /// @inheritdoc IExchange
@@ -1143,9 +1399,9 @@ contract Exchange is IExchange, Ownable2Step, ReentrancyGuard, EIP712 {
     ///      funding is suspended (paused, or the market is inactive).
     function currentFundingRate(uint32 marketId) external view returns (int256) {
         _requireMarket(marketId);
-        (, bool usable) = _tryFreshPrice(marketId);
+        (uint256 index, bool usable) = _tryFreshPrice(marketId);
         if (!usable || _fundingSuspended(marketId)) return 0;
-        return _fundingRate(_marketState[marketId]);
+        return _fundingRate(_marketState[marketId], index);
     }
 
     /// @notice Last index price of the market that a transaction read successfully (fill,

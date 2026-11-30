@@ -128,7 +128,11 @@ cd engine
 npx tsx scripts/e2e-local.ts
 ```
 
-O script deposita com duas contas, envia duas ordens que se cruzam e confere as posições
+Em seguida, `npx tsx scripts/exit-local.ts` testa o pedido de saída, o modo de emergência e
+a saída forçada (ele adianta o relógio da blockchain local em quatro horas: depois dele,
+suba a blockchain de novo).
+
+O primeiro script deposita com duas contas, envia duas ordens que se cruzam e confere as posições
 no contrato. Deve terminar com `E2E PASSED`, e a tela passa a mostrar uma oferta no livro
 e um negócio recente.
 
@@ -227,11 +231,14 @@ no cabeçalho do arquivo.
 **Quem pode o quê**
 
 - **O usuário** deposita, saca e cancela direto no contrato, sem depender de ninguém.
+  Também sai de uma posição sem o operador: registra um pedido de saída e, depois de 10
+  minutos, qualquer conta pode assumir a posição pelo preço do índice; depois de 4 horas,
+  ele mesmo fecha contra qualquer conta que esteja do outro lado.
 - **O operador** (o motor) escolhe a ordem de execução e pode ignorar ordens, mas não
   movimenta fundos sem duas assinaturas válidas.
 - **O administrador** cria mercados, muda parâmetros e pode trocar o oráculo. É o papel
   mais poderoso e deve ficar num multisig atrás de uma trava de tempo.
-- **O guardião** só pausa.
+- **O guardião** pausa e aciona o modo de emergência; não desfaz nenhum dos dois.
 - **Qualquer pessoa** pode liquidar uma conta sem margem e depositar no fundo de seguro.
 
 As regras completas (margem, funding, liquidação, pausa) estão em `docs/SPEC.md`.
@@ -305,8 +312,21 @@ Em ordem de peso:
 Lacunas conhecidas de produto:
 
 - Perda maior que o fundo de seguro vira dívida registrada; não há divisão de perdas.
-- Se o operador sumir, o usuário não consegue fechar posição sozinho.
+- A saída sem operador e o modo de emergência são recentes. Duas revisões automáticas
+  acharam seis defeitos na primeira versão do contrato e mais cinco nas correções; as
+  últimas correções, e o suporte no motor e na tela, ainda não foram revisados. Na tela,
+  a saída forçada pede o endereço da contraparte, que o usuário precisa achar nos eventos
+  do contrato; a tela não lista as saídas de outras contas e o bot não as assume.
+- A saída forçada tira a posição de outra conta pelo preço do índice, sem ela concordar.
+- O modo de emergência precisa ser renovado a cada 24 horas e não desfaz o que aconteceu
+  antes de ser acionado. Enquanto dura, quem tem posição aberta não saca nada. Dono e
+  guardião juntos conseguem manter as saídas travadas: a saída protege contra o operador,
+  não contra o dono.
+- O contrato `Exchange` está a 165 bytes do limite de tamanho da rede.
 - Um único operador e um único processo de motor.
-- Em mercado com pouca negociação, quem negocia sozinho ainda influencia o funding.
+- O funding de um período nunca passa das taxas de negociação pagas nele. Isso torna a
+  manipulação por negócios entre contas próprias um prejuízo, mas não a impede, e não
+  vale contra quem recebe as taxas. Em mercado com pouco volume o funding fica perto de
+  zero mesmo quando o prêmio é real.
 - Carteiras de contrato (Safe, contas inteligentes) não conseguem assinar ordens.
 - Não há histórico de funding nem de lucro realizado por conta.

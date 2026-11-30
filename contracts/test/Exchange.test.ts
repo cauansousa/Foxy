@@ -971,7 +971,7 @@ describe("Exchange", () => {
       await f.exchange.connect(f.bob).deposit(usdc(20_000));
       // the fill opens a funding period, so its premium stands for all of it
       await startNewFundingPeriodAtNextFill(f);
-      const fill = await f.ctx.settleOk([await f.ctx.trade(f.alice, f.bob, ONE, fillPrice)]);
+      const fill = await f.ctx.settleOk([...(await f.ctx.feeVolume()), await f.ctx.trade(f.alice, f.bob, ONE, fillPrice)]);
       const t0 = Number(await f.exchange.lastFundingTime(BTC));
       const fillTime = (await fill.getBlock()).timestamp;
       /**
@@ -1087,9 +1087,9 @@ describe("Exchange", () => {
       const c = await fundingFixture(wad(50_500));
       await time.setNextBlockTimestamp(c.t0 + 2 * HOUR - 1);
       await c.oracle.setPrice(BTC, BTC_PRICE);
-      const m = await c.ctx.trade(c.alice, c.bob, wad("0.001"), wad(50_500));
+      const m = [...(await c.ctx.feeVolume()), await c.ctx.trade(c.alice, c.bob, wad("0.001"), wad(50_500))];
       await time.setNextBlockTimestamp(c.t0 + 2 * HOUR);
-      await c.ctx.settleOk([m]); // accrues the first two hours (one live), then opens a period
+      await c.ctx.settleOk(m); // accrues the first two hours (one live), then opens a period
       expect(await c.exchange.cumulativeFunding(BTC)).to.be.closeTo(wad(50), 10n ** 9n);
       await time.setNextBlockTimestamp(c.t0 + 5 * HOUR - 1);
       await c.oracle.setPrice(BTC, BTC_PRICE);
@@ -1112,10 +1112,11 @@ describe("Exchange", () => {
         const f = await loadFixture(deployFixture);
         for (const s of [f.alice, f.bob, f.carol, f.dave]) await f.exchange.connect(s).deposit(usdc(50_000));
         const t0 = Number(await f.exchange.lastFundingTime(BTC));
+        await f.ctx.feeVolume(); // funds the volume accounts now, before any timestamp is pinned
         const fillAt = async (seconds: number, price: bigint, size = wad("0.001")) => {
-          const m = await f.ctx.trade(f.carol, f.dave, size, price);
+          const m = [...(await f.ctx.feeVolume()), await f.ctx.trade(f.carol, f.dave, size, price)];
           await time.setNextBlockTimestamp(t0 + seconds);
-          return f.ctx.settleOk([m]);
+          return f.ctx.settleOk(m);
         };
         const refreshAt = async (seconds: number) => {
           await time.setNextBlockTimestamp(t0 + seconds);
@@ -1298,7 +1299,7 @@ describe("Exchange", () => {
       await f.exchange.connect(f.bob).deposit(usdc(20_000));
       const size = 333333333333333333n;
       await startNewFundingPeriodAtNextFill(f);
-      await f.ctx.settleOk([await f.ctx.trade(f.alice, f.bob, size, wad(50_500))]);
+      await f.ctx.settleOk([...(await f.ctx.feeVolume()), await f.ctx.trade(f.alice, f.bob, size, wad(50_500))]);
       const t0 = Number(await f.exchange.lastFundingTime(BTC));
       const va = await f.exchange.accountValue(f.alice.address);
       const vb = await f.exchange.accountValue(f.bob.address);
@@ -1422,7 +1423,7 @@ describe("Exchange", () => {
       await exchange.connect(bob).deposit(usdc(40_000));
       await exchange.connect(liquidator).deposit(usdc(100_000));
       await startNewFundingPeriodAtNextFill(f);
-      await ctx.settleOk([await ctx.trade(alice, bob, ONE, wad(50_500))]); // balance 10,689.9
+      await ctx.settleOk([...(await ctx.feeVolume()), await ctx.trade(alice, bob, ONE, wad(50_500))]); // balance 10,689.9
       const t0 = Number(await exchange.lastFundingTime(BTC));
       await time.setNextBlockTimestamp(t0 + HOUR - 1);
       await oracle.setPrice(BTC, wad(44_000));

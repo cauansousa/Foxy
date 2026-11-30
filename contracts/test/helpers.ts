@@ -160,6 +160,28 @@ export class Ctx {
     return opts.makerIsSeller ? this.match(seller, sell, buyer, buy, size) : this.match(buyer, buy, seller, sell, size);
   }
 
+  /**
+   * Two fills at the index between two outside accounts, there and back, so open interest
+   * ends where it was. Put them BEFORE the fill a test is about, in the same batch: they
+   * have no weight in the premium average (same block) but pay about 1,400 USDC of
+   * trading fees into the funding period, so that the fee bound on funding does not bind
+   * in tests that are about something else. Build the matches before pinning a block
+   * timestamp: the first call funds the two accounts, which mines blocks.
+   */
+  async feeVolume(marketId: number = BTC, price: bigint = marketId === BTC ? BTC_PRICE : ETH_PRICE): Promise<Match[]> {
+    const signers = await ethers.getSigners();
+    const [a, b] = [signers[9], signers[10]];
+    // Checked on-chain, not remembered: loadFixture rewinds the chain but reuses this object.
+    for (const s of [a, b]) {
+      if ((await this.exchange.balanceOf(s.address)) >= usdc(1_000_000)) continue;
+      await this.token.mint(s.address, usdc(10_000_000));
+      await this.token.connect(s).approve(await this.exchange.getAddress(), ethers.MaxUint256);
+      await this.exchange.connect(s).deposit(usdc(10_000_000));
+    }
+    const size = (wad(1_000_000) * WAD) / price; // 1,000,000 USDC of notional each way
+    return [await this.trade(a, b, size, price, { marketId }), await this.trade(b, a, size, price, { marketId })];
+  }
+
   settle(matches: Match[]): Promise<ContractTransactionResponse> {
     return this.exchange.connect(this.operator).settleMatches(matches);
   }

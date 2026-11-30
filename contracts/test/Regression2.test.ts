@@ -273,7 +273,7 @@ describe("Review 2 regressions", () => {
       await exchange.connect(alice).deposit(usdc(5_000));
       await exchange.connect(bob).deposit(usdc(100_000));
       // 10 ETH long, 1% above the index: needs 4,000 initial margin, value 4,795.96
-      await ctx.settleOk([await ctx.trade(alice, bob, wad(10), wad(2_020), { marketId: ETH })]);
+      await ctx.settleOk([...(await ctx.feeVolume(ETH)), await ctx.trade(alice, bob, wad(10), wad(2_020), { marketId: ETH })]);
       await time.increase(2 * HOUR);
       await oracle.setPrice(BTC, BTC_PRICE);
       await oracle.setPrice(ETH, ETH_PRICE);
@@ -296,6 +296,7 @@ describe("Review 2 regressions", () => {
       await exchange.connect(liquidator).deposit(usdc(100_000));
       await ctx.settleOk([
         await ctx.trade(alice, bob, ONE, BTC_PRICE),
+        ...(await ctx.feeVolume(ETH)),
         await ctx.trade(alice, bob, wad(10), wad(2_020), { marketId: ETH }),
       ]);
       await time.increase(2 * HOUR);

@@ -90,6 +90,20 @@ interface IExchange {
     event GuardianUpdated(address indexed guardian);
     event OperatorUpdated(address indexed operator, bool allowed);
     event Paused(bool paused);
+    event EmergencyStarted(uint64 until);
+    event EmergencyEnded();
+    event ExitRequested(address indexed trader, uint32 indexed marketId, uint16 maxSlippageBps, uint64 requestedAt);
+    event ExitCancelled(address indexed trader, uint32 indexed marketId);
+    /// @dev `size` is the signed base size that moved from the trader to the counterparty.
+    event Exit(
+        uint32 indexed marketId,
+        address indexed trader,
+        address indexed counterparty,
+        int256 size,
+        uint256 price,
+        uint256 fee,
+        bool forced
+    );
 
     // --------------------------------------------------------------- trader
     function deposit(uint256 amount) external;
@@ -99,6 +113,22 @@ interface IExchange {
     /// @notice Bulk on-chain cancel: every order of the caller with nonce < newMinValidNonce
     ///         becomes invalid. Must be strictly greater than the current value.
     function cancelAllOrders(uint256 newMinValidNonce) external;
+
+    // ------------------------------------------- exit without the operator
+    /// @notice Ask to leave the caller's position in a market without the operator.
+    ///         `maxSlippageBps` is what the caller gives up against the index price to
+    ///         whoever takes the position over; at most the fill price band.
+    function requestExit(uint32 marketId, uint16 maxSlippageBps) external;
+    function cancelExit(uint32 marketId) external;
+    /// @notice Take over up to `maxSize` of a position whose exit was requested at least
+    ///         EXIT_DELAY ago, at the index price less the trader's slippage. Not for
+    ///         accounts under maintenance margin: those are liquidated.
+    ///         Reverts if the trader offers less than `minSlippageBps`.
+    function fillExit(address trader, uint32 marketId, uint256 maxSize, uint16 minSlippageBps) external;
+    /// @notice Close up to `maxSize` of the caller's position against `counterparty`,
+    ///         which must hold the opposite side, at the index price. Available
+    ///         FORCED_EXIT_DELAY after the request.
+    function forceExit(uint32 marketId, address counterparty, uint256 maxSize) external;
 
     // --------------------------------------------------------- permissionless funding of the fund
     /// @notice Transfer USDC into the insurance fund. Recorded bad debt is repaid first.
@@ -127,7 +157,12 @@ interface IExchange {
     function accountValue(address trader) external view returns (int256);
     function marginRequirement(address trader) external view returns (uint256 initial, uint256 maintenance);
     /// @notice max(0, accountValue - initial margin requirement); what can be withdrawn.
+    ///         Zero during an emergency for an account with an open position.
     function freeCollateral(address trader) external view returns (uint256);
+    /// @notice The trader's exit request in a market; zeros if there is none or it ran out.
+    function exitRequest(address trader, uint32 marketId) external view returns (uint64 requestedAt, uint16 maxSlippageBps);
+    /// @notice An emergency is in force while block.timestamp is below this value.
+    function emergencyUntil() external view returns (uint64);
     function isLiquidatable(address trader) external view returns (bool);
     function indexPrice(uint32 marketId) external view returns (uint256);
     /// @notice Last fill price. Informational; funding uses markTwap.
