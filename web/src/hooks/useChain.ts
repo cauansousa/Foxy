@@ -41,6 +41,8 @@ export interface ChainPosition {
   size: bigint;
   entryNotional: bigint;
   lastCumulativeFunding: bigint;
+  /** The trader's live request to leave this position without the operator, if any. */
+  exit?: { requestedAt: bigint; maxSlippageBps: number };
 }
 
 export interface ChainAccount {
@@ -157,6 +159,8 @@ export interface ExchangeStatus {
   /** USDC units of losses nobody covered yet. */
   totalBadDebt?: bigint;
   oracle?: `0x${string}`;
+  /** Unix seconds until which the emergency freeze is in force; 0 or a past time means none. */
+  emergencyUntil?: bigint;
 }
 
 
@@ -175,14 +179,15 @@ export function useExchangeStatus(engineHasFigures: boolean) {
     queryFn: async (): Promise<ExchangeStatus> => {
       const ex = { abi: exchangeAbi, address: exchange!, chainId } as const;
       const skip = Promise.resolve(undefined);
-      const [paused, maxPriceDeviationBps, oracle, insuranceFund, totalBadDebt] = await readAll([
+      const [emergencyUntil, paused, maxPriceDeviationBps, oracle, insuranceFund, totalBadDebt] = await readAll([
+        readContract(wagmiConfig, { ...ex, functionName: "emergencyUntil" }),
         readContract(wagmiConfig, { ...ex, functionName: "paused" }),
         readContract(wagmiConfig, { ...ex, functionName: "maxPriceDeviationBps" }),
         readContract(wagmiConfig, { ...ex, functionName: "oracle" }),
         skipFigures.current ? skip : readContract(wagmiConfig, { ...ex, functionName: "insuranceFund" }),
         skipFigures.current ? skip : readContract(wagmiConfig, { ...ex, functionName: "totalBadDebt" }),
       ] as const);
-      return { paused, maxPriceDeviationBps, insuranceFund, totalBadDebt, oracle: oracle ?? config.oracle };
+      return { paused, maxPriceDeviationBps, insuranceFund, totalBadDebt, oracle: oracle ?? config.oracle, emergencyUntil };
     },
   });
 }
@@ -198,7 +203,7 @@ export function useChainAccount(trader: `0x${string}` | undefined, markets: Mark
     queryFn: async (): Promise<ChainAccount> => {
       const ex = { abi: exchangeAbi, address: exchange!, chainId } as const;
       const account = trader!;
-      const [walletUsdc, balance, accountValue, margin, freeCollateral, minValidNonce, positions] = await readAll([
+      const [walletUsdc, balance, accountValue, margin, freeCollateral, minValidNonce, positions, exits] = await readAll([
         usdc
           ? readContract(wagmiConfig, { abi: erc20Abi, address: usdc, chainId, functionName: "balanceOf", args: [account] })
           : Promise.resolve(undefined),
@@ -208,6 +213,7 @@ export function useChainAccount(trader: `0x${string}` | undefined, markets: Mark
         readContract(wagmiConfig, { ...ex, functionName: "freeCollateral", args: [account] }),
         readContract(wagmiConfig, { ...ex, functionName: "minValidNonce", args: [account] }),
         readAll(ids.map((id) => readContract(wagmiConfig, { ...ex, functionName: "getPosition", args: [account, id] }))),
+        readAll(ids.map((id) => readContract(wagmiConfig, { ...ex, functionName: "exitRequest", args: [account, id] }))),
       ] as const);
       return {
         walletUsdc,
@@ -219,7 +225,15 @@ export function useChainAccount(trader: `0x${string}` | undefined, markets: Mark
         minValidNonce,
         positions: (positions ?? []).flatMap((p, i) =>
           p && p.size !== 0n
-            ? [{ marketId: ids[i]!, size: p.size, entryNotional: p.entryNotional, lastCumulativeFunding: p.lastCumulativeFunding }]
+            ? [
+                {
+                  marketId: ids[i]!,
+                  size: p.size,
+                  entryNotional: p.entryNotional,
+                  lastCumulativeFunding: p.lastCumulativeFunding,
+                  exit: exits?.[i] && exits[i]![0] !== 0n ? { requestedAt: exits[i]![0], maxSlippageBps: exits[i]![1] } : undefined,
+                },
+              ]
             : [],
         ),
       };

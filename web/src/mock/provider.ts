@@ -2,7 +2,7 @@
 // mock/state.ts, "mines" writes instantly and returns dummy signatures.
 // It never holds or uses a private key.
 
-import { ERC20_ABI, EXCHANGE_ABI } from "@shared";
+import { ERC20_ABI, EXCHANGE_ABI, EXIT_REQUEST_LIFETIME_SECONDS, FORCED_EXIT_DELAY_SECONDS } from "@shared";
 import { decodeFunctionData, encodeFunctionResult, numberToHex, parseAbi, type Hex } from "viem";
 import { config } from "../config";
 import * as state from "./state";
@@ -90,7 +90,9 @@ function callExchange(data: Hex): Hex {
     case "totalBadDebt":
       return encodeFunctionResult({ abi: exchangeAbi, functionName, result: state.protocol.totalBadDebt });
     case "getPosition": {
-      const pos = state.account.positions.get(args[1]);
+      const own = state.account.positions.get(args[1]);
+      // Any other address plays a counterparty holding the opposite side.
+      const pos = own && !sameAddress(args[0], state.MOCK_ACCOUNT) ? { ...own, size: -own.size } : own;
       return encodeFunctionResult({
         abi: exchangeAbi,
         functionName,
@@ -121,6 +123,13 @@ function callExchange(data: Hex): Hex {
       return encodeFunctionResult({ abi: exchangeAbi, functionName, result: 604_800n });
     case "paused":
       return encodeFunctionResult({ abi: exchangeAbi, functionName, result: false });
+    case "emergencyUntil":
+      return encodeFunctionResult({ abi: exchangeAbi, functionName, result: 0n });
+    case "exitRequest": {
+      const request = state.account.exitRequests.get(args[1]);
+      const live = request !== undefined && BigInt(chainTimeSec()) <= request.requestedAt + EXIT_REQUEST_LIFETIME_SECONDS;
+      return encodeFunctionResult({ abi: exchangeAbi, functionName, result: live ? [request.requestedAt, request.maxSlippageBps] : [0n, 0] });
+    }
     case "maxPriceDeviationBps":
       return encodeFunctionResult({ abi: exchangeAbi, functionName, result: 500n });
     case "freeCollateral":
@@ -175,6 +184,23 @@ function sendTransaction(to: string | undefined, data: Hex) {
       if (call.args[0] > (BigInt(chainTimeSec() + 86_400) * 1000n) << 64n) throw new RpcError(3, "execution reverted: NonceTooHigh()");
       a.minValidNonce = call.args[0];
       setTimeout(state.dropDeadOrders, ENGINE_LAG_MS);
+    } else if (call.functionName === "requestExit") {
+      const [marketId, maxSlippageBps] = call.args;
+      if (!a.positions.get(marketId)?.size) throw new RpcError(3, "execution reverted: NoPosition()");
+      const old = a.exitRequests.get(marketId);
+      const now = BigInt(chainTimeSec());
+      const live = old !== undefined && now <= old.requestedAt + EXIT_REQUEST_LIFETIME_SECONDS;
+      a.exitRequests.set(marketId, { requestedAt: live ? old.requestedAt : now, maxSlippageBps });
+    } else if (call.functionName === "cancelExit") {
+      if (!a.exitRequests.delete(call.args[0])) throw new RpcError(3, "execution reverted: NoExitRequest()");
+    } else if (call.functionName === "forceExit") {
+      // The mock has no other accounts: any counterparty closes the whole position at entry.
+      const marketId = call.args[0];
+      const request = a.exitRequests.get(marketId);
+      if (!request) throw new RpcError(3, "execution reverted: NoExitRequest()");
+      if (BigInt(chainTimeSec()) < request.requestedAt + FORCED_EXIT_DELAY_SECONDS) throw new RpcError(3, "execution reverted: ExitNotReady()");
+      a.positions.delete(marketId);
+      a.exitRequests.delete(marketId);
     } else throw new RpcError(-32601, `mock: exchange.${call.functionName} not implemented`);
     return;
   }

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { WAD } from "@shared";
 import type { MarketInfo } from "../api/types";
 import type { ChainAccount, ChainMarket } from "../hooks/useChain";
@@ -5,6 +6,7 @@ import { describeError } from "../lib/errors";
 import { estimateNextFundingUsdc } from "../lib/funding";
 import { entryPriceWad, estimateLiquidationPrice, unrealizedPnlUsdc } from "../lib/risk";
 import { formatPrice, formatSize, formatUsdc, priceFractionDigits, roundToFraction, toInputString, WAD_DECIMALS } from "../lib/units";
+import { ExitControls } from "./ExitControls";
 import type { OrderPrefill } from "./OrderForm";
 
 interface Props {
@@ -14,11 +16,25 @@ interface Props {
   loading: boolean;
   loadError: unknown;
   connected: boolean;
+  /** Connected address on the right network; undefined disables transactions. */
+  trader: `0x${string}` | undefined;
+  /** The contract's emergency freeze is in force. */
+  emergency: boolean;
+  /** Width of the fill price band, bps; the largest discount an exit can offer. */
+  bandBps: bigint | undefined;
   onClose: (prefill: Omit<OrderPrefill, "key">) => void;
 }
 
-export function PositionsTable({ markets, chainMarkets, account, loading, loadError, connected, onClose }: Props) {
+export function PositionsTable({ markets, chainMarkets, account, loading, loadError, connected, trader, emergency, bandBps, onClose }: Props) {
   const positions = account?.positions ?? [];
+  // Markets whose exit controls the user opened; a position with a request shows them regardless.
+  const [exitOpen, setExitOpen] = useState<ReadonlySet<number>>(new Set());
+  const toggleExit = (marketId: number) =>
+    setExitOpen((open) => {
+      const next = new Set(open);
+      if (!next.delete(marketId)) next.add(marketId);
+      return next;
+    });
   return (
     <section className="panel">
       <h2 className="panel-title">
@@ -91,6 +107,7 @@ export function PositionsTable({ markets, chainMarkets, account, loading, loadEr
                   index !== undefined && cm?.fundingRate !== undefined
                     ? estimateNextFundingUsdc(pos.size, index, cm.fundingRate)
                     : undefined;
+                const showExit = pos.exit !== undefined || exitOpen.has(pos.marketId);
                 return (
                   <tr key={pos.marketId}>
                     <th scope="row">{symbol}</th>
@@ -111,7 +128,7 @@ export function PositionsTable({ markets, chainMarkets, account, loading, loadEr
                             : `≈ recebe ${formatUsdc(-nextFunding)}`}
                     </td>
                     <td className="r num">{liq === undefined ? "—" : liq === null ? "sem risco" : `≈ ${formatPrice(liq, fraction)}`}</td>
-                    <td className="r">
+                    <td className="r row-actions">
                       <button
                         className="btn btn-small"
                         aria-label={`Fechar posição em ${symbol}`}
@@ -126,6 +143,16 @@ export function PositionsTable({ markets, chainMarkets, account, loading, loadEr
                         }
                       >
                         Fechar
+                      </button>{" "}
+                      <button
+                        className="btn btn-small"
+                        aria-expanded={showExit}
+                        aria-label={`Saída sem operador em ${symbol}`}
+                        title="Sair da posição direto no contrato, sem depender do motor de ordens."
+                        disabled={pos.exit !== undefined}
+                        onClick={() => toggleExit(pos.marketId)}
+                      >
+                        {pos.exit ? "Saída pedida" : "Saída sem operador"}
                       </button>
                     </td>
                   </tr>
@@ -135,6 +162,19 @@ export function PositionsTable({ markets, chainMarkets, account, loading, loadEr
           </table>
         </div>
       )}
+      {/* Outside the table: it scrolls sideways on narrow screens, and these controls must not. */}
+      {positions
+        .filter((pos) => pos.exit !== undefined || exitOpen.has(pos.marketId))
+        .map((pos) => (
+          <ExitControls
+            key={pos.marketId}
+            position={pos}
+            symbol={markets.find((m) => m.marketId === pos.marketId)?.symbol ?? `#${pos.marketId}`}
+            trader={trader}
+            emergency={emergency}
+            bandBps={bandBps ?? 500n}
+          />
+        ))}
       {positions.length > 0 && (
         <p className="footnote">
           * Estimativas. Liquidação: considera a margem cruzada atual, supõe que apenas este mercado se move e ignora

@@ -13,6 +13,7 @@ import { ExplorerLink } from "./components/TxStatus";
 import { chain, config, isLocalChain } from "./config";
 import { useChainAccount, useChainMarkets, useExchangeStatus } from "./hooks/useChain";
 import { useEngineHealth, useMarketFeed, useMarkets } from "./hooks/useEngine";
+import { useNowSeconds } from "./hooks/useNow";
 import { describeError } from "./lib/errors";
 
 const TESTNET_NOTICE_KEY = "foxy.testnet-notice-dismissed";
@@ -52,6 +53,10 @@ export function App() {
   const engineMarket = market ? health.data?.markets.find((m) => m.marketId === market.marketId) : undefined;
   // The contract is the authority; the engine's view is the fallback while the chain read is unavailable.
   const paused = exchangeStatus.data?.paused ?? health.data?.paused ?? false;
+  // The contract's emergency freeze: no fills, liquidations or exits until it ends.
+  const now = useNowSeconds();
+  const emergencyUntil = exchangeStatus.data?.emergencyUntil ?? 0n;
+  const emergency = emergencyUntil > now;
   // While recovering the engine has not read prices yet; that is not a halted market.
   const halted = engineMarket !== undefined && engineMarket.indexPrice === null && !health.data?.recovering;
 
@@ -134,7 +139,17 @@ export function App() {
           O motor está com a liquidação on-chain parada. Ordens casadas podem demorar a ser confirmadas.
         </div>
       )}
-      {paused && (
+      {emergency && (
+        <div className="banner banner-error" role="alert">
+          <span>
+            <strong>Modo de emergência</strong> até{" "}
+            {new Date(Number(emergencyUntil) * 1000).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+            , se não for renovado: nenhuma ordem é executada, não há liquidações nem saídas de posição, e quem tem posição aberta
+            não consegue sacar. Depósitos e cancelamentos continuam funcionando.
+          </span>
+        </div>
+      )}
+      {paused && !emergency && (
         <div className="banner banner-warn" role="alert">
           A exchange está pausada: apenas ordens que reduzem posição serão executadas. Depósitos, saques e
           cancelamentos continuam funcionando.
@@ -172,6 +187,9 @@ export function App() {
               loading={account.isLoading}
               loadError={account.error}
               connected={isConnected}
+              trader={trader}
+              emergency={emergency}
+              bandBps={exchangeStatus.data?.maxPriceDeviationBps}
               onClose={onClosePosition}
             />
             <OpenOrdersTable markets={markets} viewer={address} trader={trader} />
@@ -194,7 +212,13 @@ export function App() {
             trader={trader}
             connected={isConnected}
           />
-          <ProtocolPanel status={protocolStatus} loading={exchangeStatus.isLoading} error={exchangeStatus.error} paused={paused} />
+          <ProtocolPanel
+            status={protocolStatus}
+            loading={exchangeStatus.isLoading}
+            error={exchangeStatus.error}
+            paused={paused}
+            emergency={emergency}
+          />
         </div>
       </main>
 

@@ -77,6 +77,10 @@ export const account = {
     [0, { size: wad(0.35), entryNotional: usdc(0.35 * 96_200), lastCumulativeFunding: wad(97_432.5 * 0.009 - 21.4, 2) }],
     [1, { size: -wad(4.2), entryNotional: usdc(4.2 * 3_480), lastCumulativeFunding: wad(3_415.2 * 0.009 - 1.15, 2) }],
   ]),
+  // The ETH short has an exit request old enough for a forced exit; the BTC long has none.
+  exitRequests: new Map<number, { requestedAt: bigint; maxSlippageBps: number }>([
+    [1, { requestedAt: BigInt(Math.floor(Date.now() / 1000) - 5 * 3600), maxSlippageBps: 50 }],
+  ]),
 };
 
 let orderSeq = 0;

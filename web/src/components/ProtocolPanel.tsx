@@ -10,6 +10,8 @@ interface Props {
   error: unknown;
   /** Pause state as shown elsewhere in the app (contract first, engine as fallback). */
   paused: boolean;
+  /** The contract's emergency freeze is in force. */
+  emergency: boolean;
 }
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
@@ -32,7 +34,7 @@ function Address({ label, value }: { label: string; value: `0x${string}` | undef
 }
 
 /** Protocol-level health read from the contract: insurance fund, bad debt, pause and addresses. */
-export function ProtocolPanel({ status, loading, error, paused }: Props) {
+export function ProtocolPanel({ status, loading, error, paused, emergency }: Props) {
   const badDebt = status?.totalBadDebt ?? 0n;
   return (
     <section className="panel protocol">
@@ -61,7 +63,7 @@ export function ProtocolPanel({ status, loading, error, paused }: Props) {
             )}
             <div>
               <dt>Negociação</dt>
-              <dd>{paused ? "Pausada (só redução)" : "Ativa"}</dd>
+              <dd className={emergency ? "neg" : undefined}>{emergency ? "Emergência (tudo parado)" : paused ? "Pausada (só redução)" : "Ativa"}</dd>
             </div>
             <Address label="Contrato da exchange" value={config.exchange} />
             <Address label="Oráculo de preços" value={status.oracle} />

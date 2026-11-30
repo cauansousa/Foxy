@@ -778,3 +778,62 @@ a {
 .row-actions .btn-small {
   padding-inline: 7px;
 }
+
+/* Exit without the operator (PositionsTable > ExitControls) */
+.exit-controls {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  font-size: 12px;
+  text-align: left;
+}
+.exit-lead {
+  margin: 0 0 8px;
+}
+.exit-steps {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  color: var(--muted);
+}
+.exit-steps li + li {
+  margin-top: 2px;
+}
+.exit-summary {
+  margin-bottom: 10px;
+  max-width: 420px;
+}
+.exit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.exit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 150px;
+}
+.exit-field-wide {
+  flex: 1 1 320px;
+}
+.exit-field input {
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.exit-field input[aria-invalid="true"] {
+  border-color: var(--red);
+}
+@media (max-width: 700px) {
+  .exit-field input {
+    font-size: 16px;
+  }
+}
