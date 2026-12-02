@@ -62,6 +62,8 @@ export default defineConfig({
     port: 5173,
     // `shared/` lives outside the web root.
     fs: { allow: [here, path.resolve(repoRoot, "shared")] },
+    // Reached from Cauan's phone through `tailscale serve` (private tailnet only).
+    allowedHosts: [".ts.net"],
   },
   test: {
     environment: "node",
