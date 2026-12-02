@@ -149,9 +149,10 @@ repository root and must never be committed, bundled or served outside this mach
 - Tests here use `src/overlay/fake.ts`, a deliberately silly overlay. No test in `web/` may load
   the private module or store anything it produced. Green CI therefore says nothing about the
   real indicators or their phrases; those tests live in `indicators/` and run only locally.
-- The fixed warnings (not the Profit's levels, not a recommendation, confirmation off in this
-  version, day cut at 00:00 UTC) are written in `src/chart/OverlayPanel.tsx`, so they are on
-  screen whatever the module answers.
+- The page carries no disclaimer copy (single expert user, D3); the day cut is 00:00 UTC (D23).
+- From the phone: the dev server accepts `*.ts.net` hosts so `tailscale serve` (tailnet only) can
+  reach it. **Never `tailscale funnel`** this port with the flag on: that publishes the module
+  source to the internet under the same host name, and nothing in the code can stop it.
 - Never run `git clean -x` in this repository: it deletes `indicators/`, which has no history.
 
 ## Layout
