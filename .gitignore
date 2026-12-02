@@ -9,3 +9,24 @@ coverage/
 !.env.example
 *.log
 contracts/deployments/localhost.json
+
+# painel do harness
+harness/board/.state.lock
+harness/board/state.tmp
+harness/board/server.log
+
+# dados do Profit (licenciados B3) e indicador do Cauan: fora do repo público até decisão
+D9_profit_export.zip
+d9/
+*.psf
+.DS_Store
+
+# fórmula do VTX e do SIGMAFLOW: fora do repo público por decisão do Cauan (D18)
+indicators/
+harness/rounds/m2a-paridade.md
+
+# painel: tem respostas pessoais do Cauan
+harness/board/state.json
+
+# papéis gerados pelo Maestri (os versionados ficam em harness/roles/)
+.maestri/
