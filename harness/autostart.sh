@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs user LaunchAgents so the board, the local chart (with the private
-# indicator) and caffeinate start at login and restart if they die.
+# indicator), caffeinate and the oracle-gap collector start at login and restart if they die.
 #   bash harness/autostart.sh           install / reload
 #   bash harness/autostart.sh remove    unload and delete
 # Logs: ~/Library/Logs/foxy/. Reached from the phone through `tailscale serve`
@@ -11,7 +11,7 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 AGENTS="$HOME/Library/LaunchAgents"
 LOGS="$HOME/Library/Logs/foxy"
 PATH_ENV="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
-LABELS=(com.foxy.board com.foxy.chart com.foxy.caffeinate)
+LABELS=(com.foxy.board com.foxy.chart com.foxy.caffeinate com.foxy.oraclegap)
 
 unload() {
   for l in "${LABELS[@]}"; do
@@ -64,9 +64,17 @@ plist com.foxy.chart "$REPO/web" \
   /opt/homebrew/bin/npx vite --port 5174 --strictPort
 plist com.foxy.caffeinate "$REPO" "" \
   /usr/bin/caffeinate -dimsu
+# F4: Binance x oracle, read-only, CSV in harness/tools/oracle-gap/data/ (gitignored).
+plist com.foxy.oraclegap "$REPO" "" \
+  /opt/homebrew/bin/python3 harness/tools/oracle-gap/gap.py collect --quiet
 
 unload
+# bootout returns before the job is gone; retry instead of failing with error 5.
 for l in "${LABELS[@]}"; do
-  launchctl bootstrap "gui/$(id -u)" "$AGENTS/$l.plist"
+  for _ in 1 2 3 4 5; do
+    launchctl bootstrap "gui/$(id -u)" "$AGENTS/$l.plist" 2>/dev/null && break
+    sleep 1
+  done
+  launchctl print "gui/$(id -u)/$l" >/dev/null || { echo "failed: $l" >&2; exit 1; }
 done
 echo "loaded: ${LABELS[*]} (logs in $LOGS)"
