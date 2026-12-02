@@ -96,6 +96,28 @@ describe("runOverlay", () => {
     expect(view.phrases).toEqual([{ openTime: T0 + 4 * STEP, text: "sobre o fechado" }]);
   });
 
+  it("keeps every mark of a candle that has more than one, in the order given", () => {
+    const t = T0 + 2 * STEP;
+    const view = runOverlay(
+      ok({
+        marks: [
+          { openTime: T0 + 3 * STEP, side: "up", label: "depois", provisional: false },
+          { openTime: t, side: "down", label: "primeira", provisional: false },
+          { openTime: t, side: "up", label: "segunda", provisional: false },
+          { openTime: t, side: "up", label: "segunda", provisional: false },
+        ],
+      }),
+      { ...base, candles: series(5) },
+    );
+    if (view.kind !== "ok") throw new Error(view.kind);
+    expect(view.marks.map((m) => [m.openTime, m.label])).toEqual([
+      [t, "primeira"],
+      [t, "segunda"],
+      [t, "segunda"],
+      [T0 + 3 * STEP, "depois"],
+    ]);
+  });
+
   it("drops what is outside the contract instead of drawing it", () => {
     const view = runOverlay(
       ok({

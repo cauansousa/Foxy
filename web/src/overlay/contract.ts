@@ -32,7 +32,7 @@ export interface OverlayLine {
 }
 
 export interface OverlayMark {
-  /** Open time (epoch ms) of the candle the mark sits on. */
+  /** Open time (epoch ms) of the candle the mark sits on. One candle may carry several marks; all are drawn, in the order given. */
   openTime: number;
   side: OverlaySide;
   label: string;
