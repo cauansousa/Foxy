@@ -194,3 +194,64 @@ DETALHE para o Cauan decidir: o `r1-m1-escopo.md` ainda diz propriedades gerais 
 
 Segue sem decisão: `.maestri/` (G3) e onde guardar o código dos indicadores, que hoje só existe no disco do Cauan, sem cópia.
 
+---
+
+## Revisão final #13
+
+Lupa, 02/dez/2026. Conferi só os achados 13.3 a 13.6. Esta seção não traz fórmula nem valor do Profit.
+
+### Veredito
+
+**O M2a pode ser marcado como feito, com este texto: "VTX conferido em parte, SIGMA compatível".** Não pode ser marcado como "provado" nem como "bate com o Profit". O painel e o Roadmap precisam usar a mesma frase.
+
+Uma correção de texto no relatório antes de fechar (13.3b abaixo). Não segura o fechamento, mas a frase errada não deve ser copiada para o painel.
+
+### O que eu rodei (fato)
+
+- `FOXY_REQUIRE_PARITY=1 npm test` em `indicators/`: 48 testes passam e 2 são falhas esperadas, nenhum vermelho. É o número que o relatório informa. `tsc --noEmit` limpo.
+- Os três arquivos de esperado em `d9/` são idênticos byte a byte às cópias em `~/Documents/GitHub/Foxy-dados/`.
+- `indicators/` e `harness/rounds/m2a-paridade.md` seguem ignorados pelo git.
+
+### O esperado foi ajustado depois do resultado na prova cega 2?
+
+Não achei sinal de ajuste. O que sustenta isso:
+
+- O código do indicador foi alterado pela última vez antes de a segunda transcrição existir; depois dela só o arquivo de teste mudou, como o relatório declara.
+- A segunda transcrição não foi alterada depois de criada e é igual à cópia feita segundos depois, fora do repositório.
+- A tolerância de hora usada na rodada 2 é a mesma que já valia para esse ativo na minha primeira revisão.
+- O teste compara a lista inteira do dia, nos dois sentidos, incluindo as etiquetas que o Tick marcou como de confiança baixa.
+
+Limites dessa conferência: ela se apoia em data de modificação de arquivo, que não é prova forte, e não há histórico de git para confirmar (consequência da D18 e da D19). Que o Tick não viu o cálculo antes de transcrever está declarado no arquivo dele; não tenho como verificar.
+
+### Achados 13.3 a 13.6
+
+| Achado | Estado |
+|---|---|
+| 13.3 SIGMA "provado" sem prova | **Resolvido no relatório, com uma frase a corrigir.** O resumo agora diz "compatível", a comparação é de lista inteira, a sensibilidade virou teste e os pontos cegos estão escritos como falha esperada. |
+| 13.4 níveis do VTX nunca comparados | **Resolvido.** A tabela mostra nível por nível o que foi conferido e o que vem só do bytecode. |
+| 13.5 tick do bitcoin | **Resolvido para o produto pela D20** (bitcoin da Foxy é o da Binance, tick vindo do metadado). Na prova, o tick da série do Profit segue "observado no dado, sem fonte oficial", e o relatório diz isso. |
+| 13.6 prova só nesta máquina | **Resolvido em parte.** Os dados esperados têm cópia fora do repositório e a paridade obrigatória falha em vez de pular. O código continua sem cópia (ver 13.9). |
+
+**13.3b IMPORTANTE (texto): a frase final do estado do SIGMA diz "lógica de estado provada às cegas em três dias-ativo".** Os testes sustentam menos que isso:
+- Dois dias-ativo passaram com tudo declarado antes. O terceiro (o do dólar) falhou na primeira rodada e só passa com a regra de etiqueta visível escolhida depois de ver a falha. O próprio relatório conta isso, mas a frase de conclusão soma os três.
+- São 3 dias-ativo de 30, e a régua aceita diferença de dois a três candles. Uma etiqueta um candle ao lado não é detectada.
+Trocar "provada" por "passou em prova cega", e dizer "dois dias-ativo sem ajuste e um terceiro só com a regra escolhida depois".
+
+**13.7 (mantido):** o export veio de plataforma de tela. Segue como risco baixo para prova única e pessoal; não virar rotina.
+
+**13.9 IMPORTANTE: o código dos indicadores não tem cópia nenhuma.** Com a D19, `indicators/` existe só neste disco, e por estar ignorado pelo git é apagado por uma limpeza com `git clean -fdx`. Cenário: alguém limpa o repositório para refazer o `node_modules` e o porte inteiro some, sem histórico para recuperar. A pasta `Foxy-dados` guarda só os três arquivos de esperado. O Cauan recusou repositório privado, não uma cópia local: copiar `indicators/` (sem `node_modules`) para `Foxy-dados` e avisar o time para não usar `-x` na limpeza.
+
+**13.10 IMPORTANTE (para o M2b, novo com a D20): o único ativo que a Foxy vai mostrar ao vivo cai no ramo menos conferido do SIGMA.** O BTCUSDT tem tick pequeno. A distância de confirmação desse ramo não tem nenhuma evidência além do bytecode, e, medida em ticks desse ativo, ela fica desprezível perto do preço. Cenário: no gráfico da Foxy quase todo sinal aparece como confirmado logo em seguida, e o Cauan lê "confirmado" como algo que no Profit dele significa outra coisa. Além disso, não existe gráfico do Profit desse ativo para comparar, e o corte do dia do VTX em mercado 24h ainda não foi decidido. Nada disso impede fechar o M2a; a tela do M2b tem que dizer que os níveis e as confirmações não são os do Profit, e a distância de confirmação nesse ativo precisa de decisão do Cauan antes de aparecer.
+
+### O que falta para "SIGMA provado"
+
+1. **Regra de etiqueta visível.** Um dia-ativo em que a regra antiga e a atual deem listas diferentes, transcrito às cegas, passando sem mexer em código, regra ou tolerância. Quem escolhe o dia não pode ser quem transcreve.
+2. **Distância de confirmação do ramo de tick pequeno.** Um dia do dólar que distinga a distância certa da errada, nas mesmas condições. Hoje nenhuma transcrição distingue.
+3. **Posição exata no candle.** Pelo menos um trecho com print ampliado (cada candle largo o bastante para não haver dúvida de qual é), comparado com tolerância zero. Sem isso, erro de um candle passa.
+4. **Cobertura.** Mais dias-ativo cegos por ativo; hoje é um de cada.
+5. **Igualdade exata nas comparações da confirmação.** Nenhum caso apareceu nos dados; precisa de um, ou fica como hipótese declarada.
+
+Para o VTX passar de "conferido em parte" a "conferido": um print com os níveis hoje desligados ligados, um segundo dia por ativo, e um dia em que as duas regras de arredondamento deem resultado diferente.
+
+Para o bitcoin da Foxy não há como provar contra o Profit: o que se pode prometer é "a conta é a mesma", e a tela deve dizer isso.
+
