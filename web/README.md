@@ -79,6 +79,49 @@ and screenshot the UI without a backend. It only works under the dev server and 
 production bundles. Setting `VITE_CHAIN_ID=421614` as well (e.g. in `.env.mock.local`) shows the
 testnet variant of the UI.
 
+## Market-data chart (`/grafico`)
+
+A local tool, separate from trading: live BTCUSDT candles from Binance spot (public data, no key),
+5 min and 60 min, with São Paulo time. Open `http://localhost:5173/grafico` under `npm run dev`; no
+wallet, engine or chain is needed. It is **not** part of published builds: `vite build` leaves it
+out unless `VITE_CHART=1` (`VITE_CHART=0` hides it in dev too), and every `npm run build*` ends
+with `scripts/check-dist.mjs`, which fails if `dist/` contains the chart (so a stray `VITE_CHART=1`
+in a host's environment breaks the build, CI included, instead of publishing it). A deliberate
+local build needs `FOXY_ALLOW_CHART_IN_DIST=1` as well. Prices are in USDT, which is not the dollar. Binance's terms have not been
+reviewed for anything beyond local, personal use.
+
+- `src/marketdata/` — the data side, with no imports from the rest of the app.
+  `types.ts` is the single candle format (`source`, `symbol`, `interval`, `openTime` in epoch ms UTC,
+  O/H/L/C/volume as decimal text, `closed`) plus `InstrumentMeta` (tick size). `binance.ts` is the
+  only file that knows Binance's wire format. `feed.ts` keeps a series current: 500 closed candles
+  over REST, the forming candle over the WebSocket, and one REST request to repair the series when
+  the stream reopens or skips a candle. `series.ts` merges and finds holes.
+- `src/chart/` — the page. `draw.ts` decides between updating the last bar and redrawing the whole
+  series (anything but the last candle changed = redraw, so the screen always equals the data).
+  Tick size and daily figures retry by themselves after a failure. The page is a lazy-loaded
+  chunk with `lightweight-charts` 5.3.0 (Apache-2.0); its logo on the chart is the attribution
+  the licence notice asks for.
+
+What to know:
+
+- The price is Binance's, **not** the exchange's index or settlement price, and the page says so.
+- A candle the source does not have stays a hole (an empty slot on the chart). Nothing is
+  interpolated. A forming candle (`closed: false`) changes until it closes; a closed one is final.
+- REST history has no "closed" flag. Binance ends every answer with the candle in progress, so
+  the last row is taken as forming and the rest as closed; the local clock is not consulted.
+- "Atrasado" (stale) appears after 10 s without data. Stream reconnects wait 1 s, 2 s, 4 s … up to
+  30 s; a socket silent for 30 s is replaced. REST is asked only at start, on (re)connect and when
+  the stream reveals a gap, never on a timer, and backs off on failure up to 5 min. After HTTP 429
+  (2 min), 418 or 403 (10 min, doubling on repeat, or the server's `Retry-After` when longer) the
+  adapter stops **every** request to the host, for all feeds on the page, because Binance escalates
+  the ban for an IP that keeps asking. The pause lives in memory: reloading the page forgets it.
+- The feed is written against Binance (stream URL, kline messages, 24h market with a candle in
+  every slot). Consumers only see `Candle` and `FeedSnapshot`, so another source means another
+  feed, not another chart. A source with sessions (B3) needs a calendar for "which candle comes
+  next" before the gap rule applies; that is M4b work.
+- Daily figures are Binance's own `1d` candles (cut at 00:00 UTC), last 3 complete days.
+- Out of scope here: indicators, other symbols or intervals, a candle database, B3 assets.
+
 ## Layout
 
 - `src/lib/units.ts` — bigint parsing/formatting (WAD = 18 decimals, USDC = 6). No float math on amounts.

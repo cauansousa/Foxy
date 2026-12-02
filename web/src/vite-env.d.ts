@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly VITE_EXCHANGE_ADDRESS?: string;
   readonly VITE_USDC_ADDRESS?: string;
   readonly VITE_MOCK?: string;
+  /** Market-data chart at /grafico: on in dev unless "0"; in builds only when "1". */
+  readonly VITE_CHART?: string;
   /** Optional block-explorer base URL for chains the app has no built-in definition for. */
   readonly VITE_EXPLORER_URL?: string;
 }

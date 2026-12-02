@@ -1,0 +1,210 @@
+// Local market-data chart. Deliberately separate from trading: it imports
+// nothing from the order, wallet or engine code, and nothing there imports it.
+
+import { useEffect, useState } from "react";
+import { fetchCompleteDays, fetchInstrumentMeta, INTERVAL_MS, missingOpenTimes, type Candle, type InstrumentMeta, type Interval } from "../marketdata";
+import { CandleChart } from "./CandleChart";
+import { retryDelayMs } from "./draw";
+import "./chart.css";
+import { decimalsOf, formatClock, formatCountdown, formatDateTime, formatPrice, formatUtcDay } from "./time";
+import { useCandleFeed } from "./useCandleFeed";
+
+const SYMBOL = "BTCUSDT";
+const INTERVALS: { value: Interval; label: string }[] = [
+  { value: "5m", label: "5 min" },
+  { value: "1h", label: "60 min" },
+];
+const DAYS = 3;
+const DAY_MS = INTERVAL_MS["1d"];
+
+function useNowMs(): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return now;
+}
+
+type Loaded<T> = { data?: T; error?: boolean };
+
+/** Loads once and, on failure, keeps trying with growing waits (a page opened offline recovers by itself). */
+function useInstrumentMeta(symbol: string): Loaded<InstrumentMeta> {
+  const [state, setState] = useState<Loaded<InstrumentMeta>>({});
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const load = (attempt: number) => {
+      fetchInstrumentMeta(symbol).then(
+        (data) => live && setState({ data }),
+        (err: unknown) => {
+          if (!live) return;
+          setState({ error: true });
+          timer = setTimeout(() => load(attempt + 1), retryDelayMs(attempt, err, Date.now()));
+        },
+      );
+    };
+    // Deferred, like the feed, so the development double-mount asks once.
+    timer = setTimeout(() => load(0), 0);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [symbol]);
+  return state;
+}
+
+/** The last complete days; asked again shortly after each 00:00 UTC, and sooner after a failure. */
+function useCompleteDays(symbol: string, days: number): Loaded<Candle[]> {
+  const [state, setState] = useState<Loaded<Candle[]>>({});
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const load = (attempt: number) => {
+      fetchCompleteDays(symbol, days).then(
+        (data) => {
+          if (!live) return;
+          setState({ data });
+          const nextCut = (Math.floor(Date.now() / DAY_MS) + 1) * DAY_MS;
+          timer = setTimeout(() => load(0), nextCut - Date.now() + 10_000);
+        },
+        (err: unknown) => {
+          if (!live) return;
+          setState((s) => ({ ...s, error: true }));
+          timer = setTimeout(() => load(attempt + 1), retryDelayMs(attempt, err, Date.now()));
+        },
+      );
+    };
+    timer = setTimeout(() => load(0), 0);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [symbol, days]);
+  return state;
+}
+
+export default function ChartPage() {
+  const [interval, setIntervalValue] = useState<Interval>("5m");
+  const feed = useCandleFeed(SYMBOL, interval);
+  const meta = useInstrumentMeta(SYMBOL);
+  const days = useCompleteDays(SYMBOL, DAYS);
+  const now = useNowMs();
+  const [hovered, setHovered] = useState<Candle>();
+
+  const decimals = meta.data ? decimalsOf(meta.data.tickSize) : 2;
+  const price = (v: string) => formatPrice(v, decimals);
+  const last = feed.candles[feed.candles.length - 1];
+  const shown = hovered ?? last;
+  const closedCount = feed.candles.filter((c) => c.closed).length;
+  const missing = missingOpenTimes(feed.candles, INTERVAL_MS[interval]).length;
+
+  return (
+    <div className="chart-page">
+      <header className="chart-head">
+        <div className="chart-title">
+          <strong>{SYMBOL}</strong>
+          <span className="muted">Binance spot · em USDT (não é dólar)</span>
+        </div>
+        <div className="chart-intervals" role="group" aria-label="Intervalo do candle">
+          {INTERVALS.map((i) => (
+            <button key={i.value} className={`btn btn-small${i.value === interval ? " chart-interval-on" : ""}`} aria-pressed={i.value === interval} onClick={() => setIntervalValue(i.value)}>
+              {i.label}
+            </button>
+          ))}
+        </div>
+        <div className={`chart-status chart-status-${feed.status}`} role="status">
+          {feed.status === "loading" && "Carregando…"}
+          {feed.status === "live" && "Ao vivo"}
+          {feed.status === "stale" && `Atrasado · último dado às ${feed.lastDataAt === null ? "—" : formatClock(feed.lastDataAt)}`}
+          {feed.status === "no-data" && "Sem dados"}
+        </div>
+        <a className="chart-back" href="/">
+          Voltar para a negociação
+        </a>
+      </header>
+
+      <div className="banner banner-warn chart-source" role="note">
+        {SYMBOL}, em USDT (não é dólar). Preço Binance, não é o preço de liquidação da Foxy. Horários em São Paulo.
+      </div>
+      {feed.status === "no-data" && (
+        <div className="banner banner-error" role="alert">
+          Sem dados: a Binance não respondeu. Esta tela tenta de novo sozinha; a negociação da Foxy não depende dela.
+        </div>
+      )}
+      {missing > 0 && (
+        <div className="banner banner-warn" role="note">
+          {missing === 1 ? "1 candle não existe na fonte" : `${missing} candles não existem na fonte`}: aparecem como espaço vazio, nada é preenchido.
+        </div>
+      )}
+
+      <div className="chart-legend num" aria-live="off">
+        {shown ? (
+          <>
+            <span className="muted">{formatDateTime(shown.openTime)}</span>
+            <span>A {price(shown.open)}</span>
+            <span>Máx {price(shown.high)}</span>
+            <span>Mín {price(shown.low)}</span>
+            <span>F {price(shown.close)}</span>
+            <span className="muted">Vol {Number(shown.volume).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} BTC</span>
+            {shown.closed ? (
+              <span className="muted">fechado</span>
+            ) : (
+              <span className="chart-forming">em formação · fecha em {formatCountdown(shown.openTime + INTERVAL_MS[interval] - now)}</span>
+            )}
+          </>
+        ) : (
+          <span className="muted">—</span>
+        )}
+      </div>
+
+      <div className="chart-frame">
+        <CandleChart candles={feed.candles} interval={interval} priceDecimals={decimals} onHover={setHovered} />
+      </div>
+
+      <footer className="chart-foot">
+        <section className="panel chart-days">
+          <h2 className="panel-title">Últimos {DAYS} dias completos (corte às 00:00 UTC, 21:00 em São Paulo)</h2>
+          {days.data && days.data.length > 0 ? (
+            <table className="num">
+              <thead>
+                <tr>
+                  <th>Dia (UTC)</th>
+                  <th>Máxima</th>
+                  <th>Mínima</th>
+                  <th>Fechamento</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...days.data].reverse().map((d) => (
+                  <tr key={d.openTime}>
+                    <td>{formatUtcDay(d.openTime)}</td>
+                    <td>{price(d.high)}</td>
+                    <td>{price(d.low)}</td>
+                    <td>{price(d.close)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="muted">{days.error ? "Sem dados diários: a Binance não respondeu. Tentando de novo." : "Carregando…"}</p>
+          )}
+          {days.data && days.error && <p className="muted">Não foi possível atualizar; os valores acima podem ser de ontem.</p>}
+        </section>
+        <section className="panel chart-meta">
+          <h2 className="panel-title">Dados</h2>
+          <dl>
+            <dt>Tick mínimo</dt>
+            <dd className="num">{meta.data ? meta.data.tickSize : meta.error ? "indisponível, tentando de novo" : "…"}</dd>
+            <dt>Candles fechados carregados</dt>
+            <dd className="num">{closedCount}</dd>
+            <dt>Moeda do preço</dt>
+            <dd>USDT (não é dólar)</dd>
+            <dt>Fonte</dt>
+            <dd>Binance spot, dados públicos</dd>
+          </dl>
+        </section>
+      </footer>
+    </div>
+  );
+}
