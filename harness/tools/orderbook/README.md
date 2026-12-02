@@ -1,0 +1,38 @@
+# Gravador do livro BTCUSDT spot (M6.1)
+
+Rodar (da raiz do repo; não para sozinho, feito para o launchd com reinício automático):
+
+    python3 harness/tools/orderbook/book.py record --quiet
+
+Ver o que já foi gravado (tamanho por dia, buracos, cobertura):
+
+    python3 harness/tools/orderbook/book.py summary
+
+Só leitura, sem chave, sem dependência fora do Python. Não contém regra de zona: só grava.
+Dados em `harness/tools/orderbook/data/` (fora do git), um CSV por dia UTC; os dias fechados viram `.gz`.
+O formato das linhas está no topo de `book.py`.
+
+## O que grava
+- Livro local montado como a Binance documenta: uma foto de 5000 níveis por lado e, por cima, o fluxo de diferenças (1 por segundo), conferido pelo número de sequência.
+- A cada 10 s, por faixa de **10 USDT de preço absoluto**: quantidade em **BTC** no fim da janela, e a mínima e a máxima dentro dela. Parede que ficou a janela toda tem mínima alta; parede que apareceu e sumiu só aparece na máxima.
+- Só o trecho em que o livro é completo (hoje cerca de 2% para cada lado do preço). Cada janela diz onde o trecho começa e termina.
+
+## Conferência
+- A cada hora o gravador tira uma foto pequena (1000 níveis por lado, peso 50) e compara com o livro local quando o fluxo passa dela. Grava uma linha `C` com: níveis iguais, níveis que mudaram depois da foto (esperado) e níveis **divergentes**. Divergente tem que ser zero; o `summary` mostra o pior caso do dia.
+- A conferência só alcança os 1000 níveis mais próximos do preço. O resto do trecho completo não tem como ser conferido de graça.
+- Testes offline, sem rede: `cd harness/tools/orderbook && python3 -m unittest test_book`
+- Para testar ao vivo sem misturar com a gravação contínua: `python3 harness/tools/orderbook/book.py --data-dir <outra pasta> record --minutes 2 --check`
+
+## Limites
+- A resolução de tempo é a do fluxo: 1 segundo. Ordem que vive menos que isso não aparece.
+- Qualquer quebra de sequência, queda de conexão ou Mac dormindo vira uma linha de buraco. O livro só volta a ser gravado depois de uma foto nova.
+- A conexão dura no máximo 24 h (regra da Binance): espere ao menos um buraco curto por dia.
+
+## Orçamento de pedidos à Binance
+O limite oficial é 6000 de peso por minuto por IP, somando gráfico, `oracle-gap` e este gravador.
+- Antes de cada foto (peso 250) uma consulta de peso 1 lê quanto a Binance já contou para o IP no minuto. A foto só sai se o total ficar abaixo de 1500.
+- No máximo 6 fotos por hora e 2 minutos entre fotos.
+- Foto que falha ou não serve: espera de 1, 2, 4... até 30 minutos. Resposta 429, 418 ou 403: respeita o tempo pedido pela Binance, no mínimo 2 ou 10 minutos.
+- Reconexão do fluxo com espera crescente até 2 minutos. Depois de dormir, recomeça do agora; não há fila para alcançar.
+
+Enquanto espera, o gravador fica em buraco em vez de insistir.

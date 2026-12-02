@@ -34,3 +34,6 @@ harness/board/maestri.env
 
 # medição Binance x oráculo: dados coletados ficam fora do git
 harness/tools/oracle-gap/data/
+
+# gravador do livro de ofertas: dados ficam fora do git
+harness/tools/orderbook/data/
