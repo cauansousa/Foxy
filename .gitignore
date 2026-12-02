@@ -37,3 +37,5 @@ harness/tools/oracle-gap/data/
 
 # gravador do livro de ofertas: dados ficam fora do git
 harness/tools/orderbook/data/
+
+__pycache__/
