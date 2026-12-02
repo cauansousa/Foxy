@@ -93,6 +93,7 @@ done
 
 echo
 "$M" list
+python3 "$(dirname "$0")/board/board.py" bind  # o painel no launchd passa a ver agentes e notas
 echo
 echo "Pronto. Leia harness/MAESTRO.md para conduzir as rodadas de discussão."
 echo "Se algum comando acima falhou, confira a sintaxe com '$M <comando> --help' e repita só ele."

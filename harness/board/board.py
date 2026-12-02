@@ -84,13 +84,28 @@ def find(items, item_id):
 
 # ---------- maestri ----------
 
-def maestri_bin():
-    return shutil.which("maestri") or os.environ.get("MAESTRI_CLI") or "maestri"
+MAESTRI_ENV = HERE / "maestri.env"  # escrito por `board.py bind` no terminal do Maestro
+
+
+def maestri_env():
+    """Sob o launchd o painel não herda o ambiente do Maestri; lê o último `bind`."""
+    env = dict(os.environ)
+    if not env.get("MAESTRI_SOCKET") and MAESTRI_ENV.exists():
+        for line in MAESTRI_ENV.read_text().splitlines():
+            k, _, v = line.partition("=")
+            if k.startswith("MAESTRI_") and v:
+                env[k] = v
+    return env
+
+
+def maestri_bin(env):
+    return shutil.which("maestri") or env.get("MAESTRI_CLI") or "maestri"
 
 
 def maestri(*args, timeout=15):
+    env = maestri_env()
     try:
-        r = subprocess.run([maestri_bin(), *args], capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run([maestri_bin(env), *args], capture_output=True, text=True, timeout=timeout, env=env)
         return r.returncode == 0, (r.stdout or r.stderr)
     except Exception as e:  # sem Maestri, o painel continua funcionando com o JSON
         return False, str(e)
@@ -284,7 +299,7 @@ def handle_action(path, req):
 def serve(port):
     if not PAGE.exists():
         raise SystemExit(f"falta {PAGE}")
-    if not os.environ.get("MAESTRI_SOCKET"):
+    if not maestri_env().get("MAESTRI_SOCKET"):
         print("aviso: fora do Maestri; agentes e notas não vão aparecer", file=sys.stderr)
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     print(f"Painel da Foxy em http://127.0.0.1:{port}")
@@ -327,9 +342,19 @@ def main():
     lp.add_argument("text")
     lp.add_argument("--by", required=True)
 
+    sub.add_parser("bind", help="salva o ambiente do Maestri para o painel rodando no launchd")
+
     a = p.parse_args()
     if a.cmd == "serve":
         return serve(a.port)
+
+    if a.cmd == "bind":
+        keys = {k: v for k, v in os.environ.items() if k.startswith("MAESTRI_")}
+        if not keys.get("MAESTRI_SOCKET"):
+            raise SystemExit("rode no terminal do Maestro")
+        MAESTRI_ENV.write_text("".join(f"{k}={v}\n" for k, v in sorted(keys.items())))
+        print(f"ok: {MAESTRI_ENV.name}")
+        return
 
     if a.cmd == "task" and a.action == "list":
         for t in load_state()["tasks"]:

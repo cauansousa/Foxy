@@ -27,6 +27,10 @@ harness/rounds/m2a-paridade.md
 
 # painel: tem respostas pessoais do Cauan
 harness/board/state.json
+harness/board/maestri.env
 
 # papéis gerados pelo Maestri (os versionados ficam em harness/roles/)
 .maestri/
+
+# medição Binance x oráculo: dados coletados ficam fora do git
+harness/tools/oracle-gap/data/

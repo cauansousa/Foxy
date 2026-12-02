@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Installs user LaunchAgents so the board, the local chart (with the private
+# indicator) and caffeinate start at login and restart if they die.
+#   bash harness/autostart.sh           install / reload
+#   bash harness/autostart.sh remove    unload and delete
+# Logs: ~/Library/Logs/foxy/. Reached from the phone through `tailscale serve`
+# (tailnet only), which persists on its own.
+set -euo pipefail
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+AGENTS="$HOME/Library/LaunchAgents"
+LOGS="$HOME/Library/Logs/foxy"
+PATH_ENV="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+LABELS=(com.foxy.board com.foxy.chart com.foxy.caffeinate)
+
+unload() {
+  for l in "${LABELS[@]}"; do
+    launchctl bootout "gui/$(id -u)/$l" 2>/dev/null || true
+  done
+}
+
+if [[ "${1:-}" == "remove" ]]; then
+  unload
+  for l in "${LABELS[@]}"; do rm -f "$AGENTS/$l.plist"; done
+  echo "removed"
+  exit 0
+fi
+
+mkdir -p "$AGENTS" "$LOGS"
+
+# plist <label> <workdir> <extra env xml> <program args...>
+plist() {
+  local label="$1" dir="$2" env="$3"; shift 3
+  local args=""
+  for a in "$@"; do args+="    <string>$a</string>"$'\n'; done
+  cat > "$AGENTS/$label.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$label</string>
+  <key>ProgramArguments</key>
+  <array>
+$args  </array>
+  <key>WorkingDirectory</key><string>$dir</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>$PATH_ENV</string>
+$env  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>$LOGS/$label.log</string>
+  <key>StandardErrorPath</key><string>$LOGS/$label.log</string>
+</dict>
+</plist>
+EOF
+}
+
+plist com.foxy.board "$REPO" "" \
+  /opt/homebrew/bin/python3 harness/board/board.py serve
+plist com.foxy.chart "$REPO/web" \
+  "    <key>VITE_INDICATORS</key><string>1</string>"$'\n' \
+  /opt/homebrew/bin/npx vite --port 5174 --strictPort
+plist com.foxy.caffeinate "$REPO" "" \
+  /usr/bin/caffeinate -dimsu
+
+unload
+for l in "${LABELS[@]}"; do
+  launchctl bootstrap "gui/$(id -u)" "$AGENTS/$l.plist"
+done
+echo "loaded: ${LABELS[*]} (logs in $LOGS)"
