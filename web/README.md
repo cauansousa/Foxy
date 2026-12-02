@@ -119,8 +119,40 @@ What to know:
   every slot). Consumers only see `Candle` and `FeedSnapshot`, so another source means another
   feed, not another chart. A source with sessions (B3) needs a calendar for "which candle comes
   next" before the gap rule applies; that is M4b work.
-- Daily figures are Binance's own `1d` candles (cut at 00:00 UTC), last 3 complete days.
-- Out of scope here: indicators, other symbols or intervals, a candle database, B3 assets.
+- Daily figures are Binance's own `1d` candles (cut at 00:00 UTC), last 3 complete days. They are
+  asked again when the feed delivers the first candle of a new day (`src/chart/daily.ts`), not on
+  a timer set by the local clock.
+- `src/marketdata/clock.test.ts` runs one session with the local clock right, 10 min fast and
+  10 min slow: the closed candles are the same in all three.
+- Out of scope here: other symbols or intervals, a candle database, B3 assets.
+
+### Overlay: private indicators over the chart (local dev server only)
+
+The chart can draw labelled price lines, marks on candles and a panel of phrases. What computes
+them is **not in this repository**: it lives in the untracked `indicators/` folder at the
+repository root and must never be committed, bundled or served outside this machine.
+
+- `src/overlay/contract.ts` is all that `web/` knows: an entry file `indicators/src/web.ts`
+  exporting `marker` and a pure `compute(input)` that answers lines, marks, phrases and notices.
+  Nothing tracked may describe how they are calculated, name their parameters or keep their output.
+- Turn it on with `VITE_INDICATORS=1` in `web/.env.local` and `npm run dev`. Without the folder the
+  page says "Indicador não instalado"; without the flag, "Desligado".
+- `src/overlay/load.ts` finds the file with `import.meta.glob` behind `import.meta.env.DEV`, so a
+  build drops it. `src/overlay/run.ts` refuses a series with a hole ("série incompleta"), relays
+  "aquecendo", and discards anything outside the contract: a forming candle can only carry a
+  provisional mark, and phrases exist only for closed candles.
+- `build/indicatorGuard.ts` (a Vite plugin) makes **any build fail** if a file of `indicators/`
+  enters the module graph, gives the dev server access to that folder only with the flag, and
+  then **refuses to start with `--host`**: the dev server hands out module source over HTTP.
+- `scripts/check-dist.mjs` is the second layer, on the output: the indicators' names, the marker
+  text, the folder path or any `.map` file in `dist/` fails the build. There is no override.
+- Tests here use `src/overlay/fake.ts`, a deliberately silly overlay. No test in `web/` may load
+  the private module or store anything it produced. Green CI therefore says nothing about the
+  real indicators or their phrases; those tests live in `indicators/` and run only locally.
+- The fixed warnings (not the Profit's levels, not a recommendation, confirmation off in this
+  version, day cut at 00:00 UTC) are written in `src/chart/OverlayPanel.tsx`, so they are on
+  screen whatever the module answers.
+- Never run `git clean -x` in this repository: it deletes `indicators/`, which has no history.
 
 ## Layout
 

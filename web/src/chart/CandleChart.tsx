@@ -1,26 +1,50 @@
-import { CandlestickSeries, createChart, type IChartApi, type ISeriesApi } from "lightweight-charts";
+import { CandlestickSeries, createChart, createSeriesMarkers, LineStyle, type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type SeriesMarker, type Time, type UTCTimestamp } from "lightweight-charts";
 import { useEffect, useRef } from "react";
 import type { Candle, Interval } from "../marketdata";
+import type { OverlayLine, OverlayMark, OverlaySide } from "../overlay";
 import { draw, type Drawn } from "./draw";
 import { toChartTime } from "./time";
 
 const UP = "#2ebd85";
 const DOWN = "#ff6b81";
+const NEUTRAL = "#8f9aab";
+const PROVISIONAL = "#e3a93c";
+const SIDE_COLOR: Record<OverlaySide, string> = { up: UP, down: DOWN, none: NEUTRAL };
+
+const NO_LINES: readonly OverlayLine[] = [];
+const NO_MARKS: readonly OverlayMark[] = [];
+
+function toMarker(m: OverlayMark): SeriesMarker<Time> {
+  return {
+    time: toChartTime(m.openTime) as UTCTimestamp,
+    position: m.side === "down" ? "aboveBar" : "belowBar",
+    shape: m.side === "up" ? "arrowUp" : m.side === "down" ? "arrowDown" : "circle",
+    // A mark of the forming candle may still disappear: amber, like the candle itself.
+    color: m.provisional ? PROVISIONAL : SIDE_COLOR[m.side],
+    text: m.provisional ? `"${m.label}" (provisório)` : `"${m.label}"`,
+  };
+}
 
 interface Props {
   candles: readonly Candle[];
   interval: Interval;
   priceDecimals: number;
+  /** Labelled price lines over the candles. Pass the same array while nothing changed. */
+  lines?: readonly OverlayLine[];
+  /** Marks on candles. Pass the same array while nothing changed. */
+  marks?: readonly OverlayMark[];
   /** The candle under the pointer, or undefined when the pointer leaves the chart. */
   onHover(candle: Candle | undefined): void;
 }
 
-export function CandleChart({ candles, interval, priceDecimals, onHover }: Props) {
+export function CandleChart({ candles, interval, priceDecimals, lines = NO_LINES, marks = NO_MARKS, onHover }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi>();
   const series = useRef<ISeriesApi<"Candlestick">>();
   const byTime = useRef(new Map<number, Candle>());
   const drawn = useRef<Drawn>();
+  const markers = useRef<ISeriesMarkersPluginApi<Time>>();
+  const priceLines = useRef<IPriceLine[]>([]);
   const hover = useRef(onHover);
   hover.current = onHover;
 
@@ -47,9 +71,11 @@ export function CandleChart({ candles, interval, priceDecimals, onHover }: Props
     });
     chart.current = c;
     series.current = s;
+    markers.current = createSeriesMarkers(s, []);
     return () => {
       c.remove();
-      chart.current = series.current = drawn.current = undefined;
+      chart.current = series.current = drawn.current = markers.current = undefined;
+      priceLines.current = [];
     };
   }, []);
 
@@ -68,6 +94,19 @@ export function CandleChart({ candles, interval, priceDecimals, onHover }: Props
     drawn.current = { interval, candles };
     if (result === "new") chart.current?.timeScale().scrollToRealTime();
   }, [candles, interval]);
+
+  useEffect(() => {
+    const s = series.current;
+    if (!s) return;
+    for (const l of priceLines.current) s.removePriceLine(l);
+    priceLines.current = lines.map((l) =>
+      s.createPriceLine({ price: l.price, title: `"${l.label}"`, color: SIDE_COLOR[l.side], lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true }),
+    );
+  }, [lines]);
+
+  useEffect(() => {
+    markers.current?.setMarkers(marks.map(toMarker));
+  }, [marks]);
 
   return <div className="chart-canvas" ref={container} />;
 }

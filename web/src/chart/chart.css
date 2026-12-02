@@ -117,3 +117,42 @@
   border: 0;
   border-radius: var(--radius);
 }
+.chart-overlay {
+  padding: 10px 12px;
+}
+.chart-overlay ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.chart-overlay-fixed {
+  color: var(--warn);
+}
+.chart-overlay-state {
+  margin: 8px 0 0;
+  font-weight: 600;
+}
+.chart-overlay-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin-top: 8px;
+}
+.chart-overlay-body > div {
+  flex: 1;
+  min-width: 280px;
+}
+.chart-overlay-body h3 {
+  margin: 0;
+  font-size: inherit;
+  color: var(--muted);
+  font-weight: 500;
+}
+.chart-overlay-body td {
+  padding: 2px 16px 2px 0;
+}
+.chart-overlay-body td:last-child {
+  text-align: right;
+}
+.chart-overlay-notices {
+  margin-top: 8px;
+}

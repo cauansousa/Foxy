@@ -4,9 +4,11 @@ import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
+import { indicatorGuard } from "./build/indicatorGuard.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
+const indicatorsDir = path.resolve(repoRoot, "indicators");
 const deploymentsDir = path.resolve(repoRoot, "contracts/deployments");
 
 /** Every readable contracts/deployments/<network>.json (localhost, arbitrumSepolia, ...). */
@@ -52,7 +54,7 @@ function devDeployments(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), devDeployments()],
+  plugins: [indicatorGuard(indicatorsDir, here), react(), devDeployments()],
   resolve: {
     alias: { "@shared": path.resolve(repoRoot, "shared/src/index.ts") },
   },
@@ -63,6 +65,6 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "build/**/*.test.ts"],
   },
 });

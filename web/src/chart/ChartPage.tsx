@@ -1,13 +1,16 @@
 // Local market-data chart. Deliberately separate from trading: it imports
 // nothing from the order, wallet or engine code, and nothing there imports it.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchCompleteDays, fetchInstrumentMeta, INTERVAL_MS, missingOpenTimes, type Candle, type InstrumentMeta, type Interval } from "../marketdata";
 import { CandleChart } from "./CandleChart";
+import { dailyIsBehind } from "./daily";
 import { retryDelayMs } from "./draw";
 import "./chart.css";
+import { OverlayPanel } from "./OverlayPanel";
 import { decimalsOf, formatClock, formatCountdown, formatDateTime, formatPrice, formatUtcDay } from "./time";
 import { useCandleFeed } from "./useCandleFeed";
+import { useOverlay } from "./useOverlay";
 
 const SYMBOL = "BTCUSDT";
 const INTERVALS: { value: Interval; label: string }[] = [
@@ -15,7 +18,6 @@ const INTERVALS: { value: Interval; label: string }[] = [
   { value: "1h", label: "60 min" },
 ];
 const DAYS = 3;
-const DAY_MS = INTERVAL_MS["1d"];
 
 function useNowMs(): number {
   const [now, setNow] = useState(Date.now);
@@ -54,10 +56,17 @@ function useInstrumentMeta(symbol: string): Loaded<InstrumentMeta> {
   return state;
 }
 
-/** The last complete days; asked again shortly after each 00:00 UTC, and sooner after a failure. */
-function useCompleteDays(symbol: string, days: number): Loaded<Candle[]> {
+/**
+ * The last complete days. Asked once at start and again whenever the feed shows a candle of a
+ * day the list does not cover yet (see daily.ts); the local clock does not decide it.
+ */
+function useCompleteDays(symbol: string, days: number, newestOpenTime: number | undefined): Loaded<Candle[]> {
   const [state, setState] = useState<Loaded<Candle[]>>({});
+  const newest = useRef(newestOpenTime);
+  newest.current = newestOpenTime;
+  const behind = dailyIsBehind(state.data, newestOpenTime);
   useEffect(() => {
+    if (!behind) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
     const load = (attempt: number) => {
@@ -65,8 +74,8 @@ function useCompleteDays(symbol: string, days: number): Loaded<Candle[]> {
         (data) => {
           if (!live) return;
           setState({ data });
-          const nextCut = (Math.floor(Date.now() / DAY_MS) + 1) * DAY_MS;
-          timer = setTimeout(() => load(0), nextCut - Date.now() + 10_000);
+          // The source has not published the day that just ended yet: ask again, with growing waits.
+          if (dailyIsBehind(data, newest.current)) timer = setTimeout(() => load(attempt + 1), retryDelayMs(attempt, undefined, Date.now()));
         },
         (err: unknown) => {
           if (!live) return;
@@ -80,7 +89,7 @@ function useCompleteDays(symbol: string, days: number): Loaded<Candle[]> {
       live = false;
       clearTimeout(timer);
     };
-  }, [symbol, days]);
+  }, [symbol, days, behind]);
   return state;
 }
 
@@ -88,7 +97,7 @@ export default function ChartPage() {
   const [interval, setIntervalValue] = useState<Interval>("5m");
   const feed = useCandleFeed(SYMBOL, interval);
   const meta = useInstrumentMeta(SYMBOL);
-  const days = useCompleteDays(SYMBOL, DAYS);
+  const days = useCompleteDays(SYMBOL, DAYS, feed.candles[feed.candles.length - 1]?.openTime);
   const now = useNowMs();
   const [hovered, setHovered] = useState<Candle>();
 
@@ -97,6 +106,13 @@ export default function ChartPage() {
   const last = feed.candles[feed.candles.length - 1];
   const shown = hovered ?? last;
   const closedCount = feed.candles.filter((c) => c.closed).length;
+  const overlay = useOverlay({ candles: feed.candles, daily: days.data, interval, tickSize: meta.data?.tickSize });
+  // The same arrays until something drawn changes, so the chart is not touched on every tick.
+  const { lines, marks } = useMemo(
+    () => (overlay.view?.kind === "ok" ? { lines: overlay.view.lines, marks: overlay.view.marks } : { lines: undefined, marks: undefined }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [overlay.drawKey],
+  );
   const missing = missingOpenTimes(feed.candles, INTERVAL_MS[interval]).length;
 
   return (
@@ -159,8 +175,10 @@ export default function ChartPage() {
       </div>
 
       <div className="chart-frame">
-        <CandleChart candles={feed.candles} interval={interval} priceDecimals={decimals} onHover={setHovered} />
+        <CandleChart candles={feed.candles} interval={interval} priceDecimals={decimals} lines={lines} marks={marks} onHover={setHovered} />
       </div>
+
+      <OverlayPanel overlay={overlay} feedStatus={feed.status} formatPrice={(v) => formatPrice(String(v), decimals)} />
 
       <footer className="chart-foot">
         <section className="panel chart-days">
