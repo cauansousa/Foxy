@@ -272,10 +272,7 @@ def handle_action(path, req):
             d = find(s["decisions"], int(req["id"]))
             d.update(status=verdict, answer=answer, answered_at=now())
             add_log(s, "Cauan", f"{verdict} D{d['id']}: {d['question']}")
-        recorded = None
-        if verdict == "aprovado":
-            line = f"- {datetime.now():%Y-%m-%d}: {d['question']}" + (f" — {answer}" if answer else "")
-            recorded = append_to_note(DECISIONS_NOTE, line)
+        recorded = None  # a nota Decisões é escrita pela Bússola, com contexto
         notify(d.get("by"), f"O Cauan respondeu a D{d['id']} (\"{d['question']}\"): {verdict}"
                + (f". Comentário: {answer}" if answer else "") + ". Não precisa responder a esta mensagem.")
         with _cache_lock:
