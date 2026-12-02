@@ -120,7 +120,7 @@ export default function ChartPage() {
       <header className="chart-head">
         <div className="chart-title">
           <strong>{SYMBOL}</strong>
-          <span className="muted">Binance spot · em USDT (não é dólar)</span>
+          <span className="muted">Binance · USDT</span>
         </div>
         <div className="chart-intervals" role="group" aria-label="Intervalo do candle">
           {INTERVALS.map((i) => (
@@ -140,12 +140,9 @@ export default function ChartPage() {
         </a>
       </header>
 
-      <div className="banner banner-warn chart-source" role="note">
-        {SYMBOL}, em USDT (não é dólar). Preço Binance, não é o preço de liquidação da Foxy. Horários em São Paulo.
-      </div>
       {feed.status === "no-data" && (
         <div className="banner banner-error" role="alert">
-          Sem dados: a Binance não respondeu. Esta tela tenta de novo sozinha; a negociação da Foxy não depende dela.
+          Binance sem resposta, tentando de novo.
         </div>
       )}
       {missing > 0 && (
@@ -182,7 +179,7 @@ export default function ChartPage() {
 
       <footer className="chart-foot">
         <section className="panel chart-days">
-          <h2 className="panel-title">Últimos {DAYS} dias completos (corte às 00:00 UTC, 21:00 em São Paulo)</h2>
+          <h2 className="panel-title">Últimos {DAYS} dias (corte 21:00)</h2>
           {days.data && days.data.length > 0 ? (
             <table className="num">
               <thead>
@@ -217,9 +214,9 @@ export default function ChartPage() {
             <dt>Candles fechados carregados</dt>
             <dd className="num">{closedCount}</dd>
             <dt>Moeda do preço</dt>
-            <dd>USDT (não é dólar)</dd>
+            <dd>USDT</dd>
             <dt>Fonte</dt>
-            <dd>Binance spot, dados públicos</dd>
+            <dd>Binance spot</dd>
           </dl>
         </section>
       </footer>

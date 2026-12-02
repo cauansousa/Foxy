@@ -21,7 +21,7 @@ function toMarker(m: OverlayMark): SeriesMarker<Time> {
     shape: m.side === "up" ? "arrowUp" : m.side === "down" ? "arrowDown" : "circle",
     // A mark of the forming candle may still disappear: amber, like the candle itself.
     color: m.provisional ? PROVISIONAL : SIDE_COLOR[m.side],
-    text: m.provisional ? `"${m.label}" (provisório)` : `"${m.label}"`,
+    text: m.provisional ? `${m.label} (provisório)` : m.label,
   };
 }
 
@@ -100,7 +100,7 @@ export function CandleChart({ candles, interval, priceDecimals, lines = NO_LINES
     if (!s) return;
     for (const l of priceLines.current) s.removePriceLine(l);
     priceLines.current = lines.map((l) =>
-      s.createPriceLine({ price: l.price, title: `"${l.label}"`, color: SIDE_COLOR[l.side], lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true }),
+      s.createPriceLine({ price: l.price, title: l.label, color: SIDE_COLOR[l.side], lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true }),
     );
   }, [lines]);
 

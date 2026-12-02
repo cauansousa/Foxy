@@ -124,9 +124,6 @@
   margin: 6px 0 0;
   padding-left: 18px;
 }
-.chart-overlay-fixed {
-  color: var(--warn);
-}
 .chart-overlay-state {
   margin: 8px 0 0;
   font-weight: 600;
@@ -152,7 +149,4 @@
 }
 .chart-overlay-body td:last-child {
   text-align: right;
-}
-.chart-overlay-notices {
-  margin-top: 8px;
 }
