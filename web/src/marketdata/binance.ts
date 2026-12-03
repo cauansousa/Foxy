@@ -2,6 +2,7 @@
 // that knows Binance's wire format.
 
 import { INTERVAL_MS, type Candle, type InstrumentMeta, type Interval } from "./types";
+import { daysFromHours } from "./days";
 
 export const SOURCE = "binance-spot" as const;
 
@@ -187,8 +188,20 @@ export async function fetchInstrumentMeta(symbol: string, fetchImpl: FetchLike =
   return { source: SOURCE, symbol, tickSize: normalizeDecimal(filter.tickSize) };
 }
 
-/** The last `days` complete daily candles (00:00 UTC cut), oldest first. */
-export async function fetchCompleteDays(symbol: string, days: number, fetchImpl: FetchLike = fetch, now: () => number = Date.now): Promise<Candle[]> {
-  const candles = await fetchKlines({ symbol, interval: "1d", limit: days + 1 }, fetchImpl, now);
-  return candles.filter((c) => c.closed).slice(-days);
+/**
+ * The last `days` complete days, oldest first, each starting `dayCutUtcMs`
+ * after 00:00 UTC. With a cut of 0 these are the source's own daily candles;
+ * with any other cut they are put together from hourly candles (see days.ts).
+ * One HTTP request either way.
+ */
+export async function fetchCompleteDays(symbol: string, days: number, dayCutUtcMs = 0, fetchImpl: FetchLike = fetch, now: () => number = Date.now): Promise<Candle[]> {
+  if (dayCutUtcMs === 0) {
+    const candles = await fetchKlines({ symbol, interval: "1d", limit: days + 1 }, fetchImpl, now);
+    return candles.filter((c) => c.closed).slice(-days);
+  }
+  // The day in progress holds up to 24 rows (the forming hour included); the rest are whole days.
+  const limit = (days + 1) * 24;
+  if (limit > MAX_KLINES) throw new Error(`at most ${Math.floor(MAX_KLINES / 24) - 1} days with a cut other than 00:00 UTC`);
+  const hourly = await fetchKlines({ symbol, interval: "1h", limit }, fetchImpl, now);
+  return daysFromHours(hourly, dayCutUtcMs).slice(-days);
 }

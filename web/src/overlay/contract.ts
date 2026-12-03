@@ -8,7 +8,10 @@ import type { Candle, Interval } from "../marketdata";
 export interface OverlayInput {
   /** Ascending, no holes. Every candle is closed except possibly the last one (the forming candle). */
   candles: readonly Candle[];
-  /** Complete days as the source reports them (1d candles, all closed), ascending. May be empty. */
+  /**
+   * Complete days, all closed, ascending; may be empty. Each starts at a multiple of 24h plus `dayCutUtcMs` and
+   * carries the high, low and close of those 24 hours.
+   */
   daily: readonly Candle[];
   interval: Interval;
   /** Smallest price step of the instrument, decimal text as the source reports it. */
@@ -46,6 +49,33 @@ export interface OverlayPhrase {
   text: string;
 }
 
+/** A price above or below the last closed candle, already chosen, joined and measured by the module. */
+export interface OverlayLevel {
+  price: number;
+  /** One name, or several when the module joined levels that sit together. All are shown, as given, none stressed. */
+  names: string[];
+  /** Distance from the reference close, in percent, positive (1.23 = 1,23%). */
+  distancePct: number;
+  /** The same distance in average daily ranges, positive; null when the module could not measure it. */
+  distanceDays: number | null;
+}
+
+/**
+ * Up to 4 levels per side, each side ordered from the nearest to the farthest. The screen only lists them: it does
+ * not choose, join, sort or measure. The module may also answer a flat list where each item carries
+ * `side: "above" | "below"` and `openTime`; both forms are read (see run.ts).
+ */
+export interface OverlayLevels {
+  /** Open time (epoch ms) of the closed candle whose close the distances are measured from. */
+  openTime?: number;
+  /** That close. */
+  price?: number;
+  /** Average range of one day, in the unit of the price. */
+  dayRange?: number;
+  above: OverlayLevel[];
+  below: OverlayLevel[];
+}
+
 /** "warming" = not enough history yet; "incomplete" = the series cannot be used as given. */
 export type OverlayStatus = "ok" | "warming" | "incomplete";
 
@@ -56,6 +86,8 @@ export interface OverlayOutput {
   phrases: OverlayPhrase[];
   /** Extra remarks from the module, shown as is. */
   notices: string[];
+  /** Optional. Absent or empty = the screen says there are no levels. */
+  levels?: OverlayLevels;
 }
 
 export interface OverlayModule {

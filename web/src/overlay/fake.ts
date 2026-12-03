@@ -25,6 +25,13 @@ export const fakeOverlay: OverlayModule = {
       marks,
       phrases: [{ openTime: last.openTime, text: `Fechou em ${last.close}.` }],
       notices: ["fake: aviso do módulo"],
+      // Made-up levels: 1% and 2% away from the last close, nothing more.
+      levels: {
+        price: Number(last.close),
+        dayRange: Number(last.close) / 50,
+        above: [1, 2].map((pct) => ({ price: Number(last.close) * (1 + pct / 100), names: [`fake +${pct}`], distancePct: pct, distanceDays: pct / 2 })),
+        below: [{ price: Number(last.close) * 0.99, names: ["fake -1", "fake colado"], distancePct: 1, distanceDays: 0.5 }],
+      },
     };
   },
 };

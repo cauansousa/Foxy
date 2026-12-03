@@ -17,7 +17,7 @@ export interface Candle {
   /** As the source names it, e.g. "BTCUSDT". */
   symbol: string;
   interval: Interval;
-  /** Start of the candle, epoch milliseconds UTC. Daily candles start at 00:00 UTC. */
+  /** Start of the candle, epoch milliseconds UTC. Daily candles start at the day cut in use (00:00 UTC at the source; see days.ts for another cut). */
   openTime: number;
   /** Prices and volume are decimal text exactly as traded, without trailing zeros. */
   open: string;

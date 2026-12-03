@@ -4,6 +4,7 @@ import { INTERVAL_MS, type Candle, type Interval } from "../marketdata";
 import type { OverlayLine, OverlayMark, OverlaySide } from "../overlay";
 import { draw, type Drawn } from "./draw";
 import { LiquidityLayer, type LiquidityShown } from "./liquidityLayer";
+import { VolumeLayer, type VolumeShown } from "./volumeLayer";
 import { drawMarks, type MarkDrawing } from "./marks";
 import { toChartTime } from "./time";
 
@@ -27,11 +28,12 @@ interface Props {
   marks?: readonly OverlayMark[];
   /** Recorded order book painted under the candles; undefined = none. */
   liquidity?: LiquidityShown;
+  volume?: VolumeShown;
   /** The candle and the price under the pointer, or undefined when the pointer leaves the chart. */
   onHover(candle: Candle | undefined, price: number | undefined): void;
 }
 
-export function CandleChart({ candles, interval, priceDecimals, lines = NO_LINES, marks = NO_MARKS, liquidity, onHover }: Props) {
+export function CandleChart({ candles, interval, priceDecimals, lines = NO_LINES, marks = NO_MARKS, liquidity, volume, onHover }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi>();
   const series = useRef<ISeriesApi<"Candlestick">>();
@@ -40,6 +42,7 @@ export function CandleChart({ candles, interval, priceDecimals, lines = NO_LINES
   const markers = useRef<ISeriesMarkersPluginApi<Time>>();
   const priceLines = useRef<IPriceLine[]>([]);
   const liquidityLayer = useRef<LiquidityLayer>();
+  const volumeLayer = useRef<VolumeLayer>();
   // True after the price axis was dragged or zoomed by hand: it then stops following the candles.
   const [manualPrice, setManualPrice] = useState(false);
   const hover = useRef(onHover);
@@ -78,10 +81,12 @@ export function CandleChart({ candles, interval, priceDecimals, lines = NO_LINES
     markers.current = createSeriesMarkers(s, []);
     liquidityLayer.current = new LiquidityLayer();
     s.attachPrimitive(liquidityLayer.current);
+    volumeLayer.current = new VolumeLayer();
+    s.attachPrimitive(volumeLayer.current);
     return () => {
       for (const g of gestures) el.removeEventListener(g, check);
       c.remove();
-      chart.current = series.current = drawn.current = markers.current = liquidityLayer.current = undefined;
+      chart.current = series.current = drawn.current = markers.current = liquidityLayer.current = volumeLayer.current = undefined;
       priceLines.current = [];
     };
   }, []);
@@ -127,6 +132,10 @@ export function CandleChart({ candles, interval, priceDecimals, lines = NO_LINES
   useEffect(() => {
     liquidityLayer.current?.set(liquidity);
   }, [liquidity]);
+
+  useEffect(() => {
+    volumeLayer.current?.set(volume);
+  }, [volume]);
 
   return (
     <>

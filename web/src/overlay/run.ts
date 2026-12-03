@@ -4,21 +4,25 @@
 // or a phrase about one.
 
 import { INTERVAL_MS, missingOpenTimes, type Candle, type Interval } from "../marketdata";
-import type { OverlayLine, OverlayMark, OverlayModule, OverlayPhrase, OverlaySide } from "./contract";
+import type { OverlayLevel, OverlayLevels, OverlayLine, OverlayMark, OverlayModule, OverlayPhrase, OverlaySide } from "./contract";
 
-/** 00:00 UTC. A parameter of the calculation, written on the screen next to the levels. */
-export const DAY_CUT_UTC_MS = 0;
+/** 03:00 UTC = midnight in São Paulo (D55). A parameter of the calculation, written on the screen next to the daily figures. */
+export const DAY_CUT_UTC_MS = 3 * 60 * 60_000;
 
 const MAX_LINES = 100;
 const MAX_NOTICES = 10;
 const MAX_PHRASES = 20;
 const MAX_TEXT = 300;
+export const MAX_LEVELS_PER_SIDE = 4;
+const MAX_LEVEL_NAMES = 8;
 
 export interface OverlayShown {
   lines: OverlayLine[];
   marks: OverlayMark[];
   phrases: OverlayPhrase[];
   notices: string[];
+  /** Undefined when the module sent none that can be shown. */
+  levels: OverlayLevels | undefined;
 }
 
 export type OverlayView =
@@ -44,6 +48,45 @@ const side = (v: unknown): OverlaySide => (SIDES.includes(v as OverlaySide) ? (v
 const text = (v: unknown): string | undefined => (typeof v === "string" && v.trim() !== "" ? v.slice(0, MAX_TEXT) : undefined);
 const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x) => typeof x === "object" && x !== null) : []);
 const texts = (v: unknown): string[] => (Array.isArray(v) ? v.flatMap((x) => text(x) ?? []).slice(0, MAX_NOTICES) : []);
+
+const positive = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
+const distance = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+
+function level(raw: Record<string, unknown>): OverlayLevel | undefined {
+  const names = Array.isArray(raw.names) ? raw.names.flatMap((n) => text(n) ?? []).slice(0, MAX_LEVEL_NAMES) : [];
+  if (!positive(raw.price) || names.length === 0 || !distance(raw.distancePct)) return undefined;
+  return { price: raw.price, names, distancePct: raw.distancePct, distanceDays: distance(raw.distanceDays) ? raw.distanceDays : null };
+}
+
+/**
+ * Reads the levels as sent, in the order sent. Nothing is chosen, joined, sorted or measured here: an item that is
+ * not the contract is dropped, and so is anything past the fourth of a side.
+ */
+export function readLevels(raw: unknown): OverlayLevels | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const above: OverlayLevel[] = [];
+  const below: OverlayLevel[] = [];
+  const out: OverlayLevels = { above, below };
+  const add = (to: OverlayLevel[], item: Record<string, unknown>) => {
+    const l = level(item);
+    if (l && to.length < MAX_LEVELS_PER_SIDE) to.push(l);
+  };
+  if (Array.isArray(raw)) {
+    for (const item of list(raw)) {
+      if (item.side !== "above" && item.side !== "below") continue;
+      add(item.side === "above" ? above : below, item);
+      if (out.openTime === undefined && typeof item.openTime === "number" && Number.isFinite(item.openTime)) out.openTime = item.openTime;
+    }
+  } else {
+    const o = raw as Record<string, unknown>;
+    for (const item of list(o.above)) add(above, item);
+    for (const item of list(o.below)) add(below, item);
+    if (typeof o.openTime === "number" && Number.isFinite(o.openTime)) out.openTime = o.openTime;
+    if (positive(o.price)) out.price = o.price;
+    if (positive(o.dayRange)) out.dayRange = o.dayRange;
+  }
+  return above.length + below.length > 0 ? out : undefined;
+}
 
 /** True when every candle but the last is closed and no open time is missing. */
 export function isUsable(candles: readonly Candle[], intervalMs: number): boolean {
@@ -105,7 +148,7 @@ export function runOverlay(module: OverlayModule, input: RunInput): OverlayView 
     if (phrases.length === MAX_PHRASES) break;
   }
 
-  return { kind: "ok", lines, marks, phrases, notices };
+  return { kind: "ok", lines, marks, phrases, notices, levels: readLevels(out.levels) };
 }
 
 /** Changes only when what is drawn changes, so the chart is not redrawn on every tick. */

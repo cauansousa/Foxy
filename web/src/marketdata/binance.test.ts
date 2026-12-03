@@ -83,7 +83,7 @@ describe("host-wide pause", () => {
     const counting = async () => (calls++, { ok: true, status: 200, json: async () => [row] });
     await expect(fetchKlines({ ...q, interval: "1h" }, counting, now)).rejects.toMatchObject({ status: 429, retryAt: 1_000_000 + RATE_LIMIT_PAUSE_MS });
     await expect(fetchInstrumentMeta("BTCUSDT", counting, now)).rejects.toBeInstanceOf(HttpError);
-    await expect(fetchCompleteDays("BTCUSDT", 3, counting, now)).rejects.toBeInstanceOf(HttpError);
+    await expect(fetchCompleteDays("BTCUSDT", 3, 0, counting, now)).rejects.toBeInstanceOf(HttpError);
     expect(calls).toBe(0);
     clock += RATE_LIMIT_PAUSE_MS;
     await expect(fetchKlines(q, counting, now)).resolves.toHaveLength(1);
@@ -158,7 +158,7 @@ describe("metadata and daily candles", () => {
     const d0 = Date.UTC(2026, 10, 28);
     const day = (i: number) => [d0 + i * DAY, "1", "3", "0.5", String(2 + i), "10", d0 + (i + 1) * DAY - 1];
     // The 4th row is the day in progress.
-    const days = await fetchCompleteDays("BTCUSDT", 3, ok([day(0), day(1), day(2), day(3)]));
+    const days = await fetchCompleteDays("BTCUSDT", 3, 0, ok([day(0), day(1), day(2), day(3)]));
     expect(days.map((d) => d.openTime)).toEqual([d0, d0 + DAY, d0 + 2 * DAY]);
     expect(days.every((d) => d.closed && d.interval === "1d")).toBe(true);
     expect(days[2]!.close).toBe("4");

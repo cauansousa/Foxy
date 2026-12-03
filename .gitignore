@@ -18,6 +18,8 @@ harness/board/server.log
 # dados do Profit (licenciados B3) e indicador do Cauan: fora do repo público até decisão
 D9_profit_export.zip
 d9/
+d54/
+D54_*.zip
 *.psf
 .DS_Store
 

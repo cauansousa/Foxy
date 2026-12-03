@@ -10,6 +10,12 @@ import "./chart.css";
 import { DEFAULT_FLOOR, FLOORS } from "../liquidity";
 import { LiquidityPanel } from "./LiquidityPanel";
 import { marksAt } from "./marks";
+import { DAY_CUT_UTC_MS } from "../overlay";
+import { LevelsPanel } from "./LevelsPanel";
+import { useVolume } from "./useVolume";
+import { VolumePanel } from "./VolumePanel";
+import { DEFAULT_VOLUME_FULL, VOLUME_FULLS } from "./volumePlan";
+import type { VolumeWindowName } from "../volume";
 import { OverlayPanel } from "./OverlayPanel";
 import { decimalsOf, formatClock, formatCountdown, formatDateTime, formatPrice, formatUtcDay } from "./time";
 import { useCandleFeed } from "./useCandleFeed";
@@ -22,8 +28,13 @@ const INTERVALS: { value: Interval; label: string }[] = [
   { value: "1h", label: "60 min" },
 ];
 const DAYS = 3;
+/** Complete days handed to the overlay; the table below shows only the last DAYS. */
+const DAYS_LOADED = 30;
 const LIQUIDITY_KEY = "foxy.chart.liquidity";
 const LIQUIDITY_FLOOR_KEY = "foxy.chart.liquidity.floor";
+const VOLUME_KEY = "foxy.chart.volume";
+const VOLUME_WINDOW_KEY = "foxy.chart.volume.window";
+const VOLUME_FULL_KEY = "foxy.chart.volume.full";
 
 function useNowMs(): number {
   const [now, setNow] = useState(Date.now);
@@ -66,22 +77,22 @@ function useInstrumentMeta(symbol: string): Loaded<InstrumentMeta> {
  * The last complete days. Asked once at start and again whenever the feed shows a candle of a
  * day the list does not cover yet (see daily.ts); the local clock does not decide it.
  */
-function useCompleteDays(symbol: string, days: number, newestOpenTime: number | undefined): Loaded<Candle[]> {
+function useCompleteDays(symbol: string, days: number, dayCutUtcMs: number, newestOpenTime: number | undefined): Loaded<Candle[]> {
   const [state, setState] = useState<Loaded<Candle[]>>({});
   const newest = useRef(newestOpenTime);
   newest.current = newestOpenTime;
-  const behind = dailyIsBehind(state.data, newestOpenTime);
+  const behind = dailyIsBehind(state.data, newestOpenTime, dayCutUtcMs);
   useEffect(() => {
     if (!behind) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
     const load = (attempt: number) => {
-      fetchCompleteDays(symbol, days).then(
+      fetchCompleteDays(symbol, days, dayCutUtcMs).then(
         (data) => {
           if (!live) return;
           setState({ data });
           // The source has not published the day that just ended yet: ask again, with growing waits.
-          if (dailyIsBehind(data, newest.current)) timer = setTimeout(() => load(attempt + 1), retryDelayMs(attempt, undefined, Date.now()));
+          if (dailyIsBehind(data, newest.current, dayCutUtcMs)) timer = setTimeout(() => load(attempt + 1), retryDelayMs(attempt, undefined, Date.now()));
         },
         (err: unknown) => {
           if (!live) return;
@@ -95,7 +106,7 @@ function useCompleteDays(symbol: string, days: number, newestOpenTime: number | 
       live = false;
       clearTimeout(timer);
     };
-  }, [symbol, days, behind]);
+  }, [symbol, days, dayCutUtcMs, behind]);
   return state;
 }
 
@@ -103,7 +114,7 @@ export default function ChartPage() {
   const [interval, setIntervalValue] = useState<Interval>("5m");
   const feed = useCandleFeed(SYMBOL, interval);
   const meta = useInstrumentMeta(SYMBOL);
-  const days = useCompleteDays(SYMBOL, DAYS, feed.candles[feed.candles.length - 1]?.openTime);
+  const days = useCompleteDays(SYMBOL, DAYS_LOADED, DAY_CUT_UTC_MS, feed.candles[feed.candles.length - 1]?.openTime);
   const now = useNowMs();
   const [hovered, setHovered] = useState<Candle>();
   const [hoveredPrice, setHoveredPrice] = useState<number>();
@@ -117,6 +128,29 @@ export default function ChartPage() {
     setLiquidityFloorValue(floor);
   };
   const liquidity = useLiquidity(liquidityOn, interval, liquidityFloor);
+  const [volumeOn, setVolumeOn] = useState(() => localStorage.getItem(VOLUME_KEY) !== "0");
+  const [volumeWindow, setVolumeWindowValue] = useState<VolumeWindowName>(() => (localStorage.getItem(VOLUME_WINDOW_KEY) === "week" ? "week" : "day"));
+  // One scale per window: a week holds several times a day.
+  const [volumeFulls, setVolumeFulls] = useState<Record<VolumeWindowName, number>>(() => {
+    const saved = (w: VolumeWindowName) => {
+      const v = Number(localStorage.getItem(`${VOLUME_FULL_KEY}.${w}`));
+      return (VOLUME_FULLS as readonly number[]).includes(v) ? v : DEFAULT_VOLUME_FULL[w];
+    };
+    return { day: saved("day"), week: saved("week") };
+  });
+  const volume = useVolume(volumeOn, volumeWindow, volumeFulls[volumeWindow]);
+  const toggleVolume = (on: boolean) => {
+    localStorage.setItem(VOLUME_KEY, on ? "1" : "0");
+    setVolumeOn(on);
+  };
+  const setVolumeWindow = (w: VolumeWindowName) => {
+    localStorage.setItem(VOLUME_WINDOW_KEY, w);
+    setVolumeWindowValue(w);
+  };
+  const setVolumeFull = (full: number) => {
+    localStorage.setItem(`${VOLUME_FULL_KEY}.${volumeWindow}`, String(full));
+    setVolumeFulls((f) => ({ ...f, [volumeWindow]: full }));
+  };
   const toggleLiquidity = (on: boolean) => {
     localStorage.setItem(LIQUIDITY_KEY, on ? "1" : "0");
     setLiquidityOn(on);
@@ -194,7 +228,7 @@ export default function ChartPage() {
       </div>
 
       <div className="chart-frame">
-        <CandleChart candles={feed.candles} interval={interval} priceDecimals={decimals} lines={lines} marks={marks} liquidity={liquidity.shown}
+        <CandleChart candles={feed.candles} interval={interval} priceDecimals={decimals} lines={lines} marks={marks} liquidity={liquidity.shown} volume={volume.shown}
           onHover={(candle, price) => {
             setHovered(candle);
             setHoveredPrice(price);
@@ -203,25 +237,31 @@ export default function ChartPage() {
 
       <LiquidityPanel on={liquidityOn} onToggle={toggleLiquidity} floor={liquidityFloor} onFloor={setLiquidityFloor} liquidity={liquidity} hovered={hovered} hoveredPrice={hoveredPrice} />
 
+      <VolumePanel on={volumeOn} onToggle={toggleVolume} window={volumeWindow} onWindow={setVolumeWindow} full={volumeFulls[volumeWindow]} onFull={setVolumeFull} volume={volume} hoveredPrice={hoveredPrice} />
+
       <OverlayPanel overlay={overlay} feedStatus={feed.status} formatPrice={(v) => formatPrice(String(v), decimals)} />
+
+      {overlay.module !== "off" && (
+        <LevelsPanel levels={overlay.view?.kind === "ok" ? overlay.view.levels : undefined} formatPrice={(v) => formatPrice(v.toFixed(decimals), decimals)} />
+      )}
 
       <footer className="chart-foot">
         <section className="panel chart-days">
-          <h2 className="panel-title">Últimos {DAYS} dias (corte 21:00)</h2>
+          <h2 className="panel-title">Últimos {DAYS} dias (o dia vira 00:00 de Brasília)</h2>
           {days.data && days.data.length > 0 ? (
             <table className="num">
               <thead>
                 <tr>
-                  <th>Dia (UTC)</th>
+                  <th>Dia</th>
                   <th>Máxima</th>
                   <th>Mínima</th>
                   <th>Fechamento</th>
                 </tr>
               </thead>
               <tbody>
-                {[...days.data].reverse().map((d) => (
+                {days.data.slice(-DAYS).reverse().map((d) => (
                   <tr key={d.openTime}>
-                    <td>{formatUtcDay(d.openTime)}</td>
+                    <td>{formatUtcDay(d.openTime - DAY_CUT_UTC_MS)}</td>
                     <td>{price(d.high)}</td>
                     <td>{price(d.low)}</td>
                     <td>{price(d.close)}</td>

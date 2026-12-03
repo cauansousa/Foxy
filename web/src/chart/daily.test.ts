@@ -36,4 +36,15 @@ describe("dailyIsBehind", () => {
       expect(dailyIsBehind(upToYesterday, D + DAY)).toBe(true);
     }
   });
+
+  it("follows the day cut it is given (03:00 UTC)", () => {
+    const CUT = 3 * 3_600_000;
+    const days = [day(D - 2 * DAY + CUT), day(D - DAY + CUT)]; // last whole day ends at D + CUT
+    // Between 00:00 and 03:00 UTC the newest candle still belongs to the day that started at D - DAY + CUT.
+    expect(dailyIsBehind(days.slice(0, 1), D + CUT - 5 * 60_000, CUT)).toBe(false);
+    expect(dailyIsBehind(days.slice(0, 1), D + CUT, CUT)).toBe(true);
+    expect(dailyIsBehind(days, D + CUT, CUT)).toBe(false);
+    expect(dailyIsBehind(days, D + DAY + CUT - 5 * 60_000, CUT)).toBe(false);
+    expect(dailyIsBehind(days, D + DAY + CUT, CUT)).toBe(true);
+  });
 });

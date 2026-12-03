@@ -195,3 +195,39 @@
 .chart-liquidity-key {
   color: var(--muted);
 }
+.chart-levels > p {
+  margin: 6px 0 0;
+}
+.chart-levels th {
+  padding: 2px 16px 2px 0;
+  text-align: right;
+  font-weight: 500;
+  color: var(--muted);
+}
+.chart-levels th:first-child,
+.chart-levels td:first-child {
+  text-align: left;
+}
+.chart-levels td {
+  text-align: right;
+}
+.chart-volume-bar {
+  display: inline-flex;
+  background: #11151c;
+  border: 1px solid var(--border);
+}
+.chart-volume-bar i {
+  width: 28px;
+  height: 12px;
+}
+.chart-volume-bar i + i {
+  width: 3px;
+}
+/* Long readings wrap instead of running out of the panel on a narrow window. */
+.chart-liquidity > .num,
+.chart-levels > p.num {
+  white-space: normal;
+}
+.chart-liquidity-scale {
+  flex-wrap: wrap;
+}

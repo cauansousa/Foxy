@@ -119,7 +119,10 @@ What to know:
   every slot). Consumers only see `Candle` and `FeedSnapshot`, so another source means another
   feed, not another chart. A source with sessions (B3) needs a calendar for "which candle comes
   next" before the gap rule applies; that is M4b work.
-- Daily figures are Binance's own `1d` candles (cut at 00:00 UTC), last 3 complete days. They are
+- A day starts at 03:00 UTC, midnight in São Paulo (D55). Binance only publishes days cut at
+  00:00 UTC, so the daily figures are put together from its hourly candles
+  (`src/marketdata/days.ts`): one request, 30 whole days, a day with an hour missing is left out.
+  The table shows the last 3. They are
   asked again when the feed delivers the first candle of a new day (`src/chart/daily.ts`), not on
   a timer set by the local clock.
 - `src/marketdata/clock.test.ts` runs one session with the local clock right, 10 min fast and
@@ -152,6 +155,15 @@ answer is refused whole), `src/chart/liquidityPlan.ts` is the geometry and
 `src/chart/liquidityLayer.ts` the canvas. The switch is on the page and remembered in the browser;
 off means nothing is asked. Tests use made-up books only. Recorded data never enters the repository.
 
+### Volume profile (local dev server only)
+
+`src/volume/` reads `GET /liq/volume` (the same local server as the order book, through the same
+dev proxy): traded BTC per 10 USDT band, today since 00:00 UTC and the last 7 UTC days. The chart
+draws one window at a time as grey bars at the left edge, under the candles
+(`src/chart/volumePlan.ts`, `volumeLayer.ts`); the order book keeps the right edge and the colours.
+The scale is absolute: the panel says how many BTC a full bar stands for, and a bar cut at full
+length gets a mark at its tip. Nothing is ranked or highlighted. Tests use invented figures.
+
 ### Overlay: private indicators over the chart (local dev server only)
 
 The chart can draw labelled price lines, marks on candles and a panel of phrases. What computes
@@ -172,10 +184,15 @@ repository root and must never be committed, bundled or served outside this mach
   then **refuses to start with `--host`**: the dev server hands out module source over HTTP.
 - `scripts/check-dist.mjs` is the second layer, on the output: the indicators' names, the marker
   text, the folder path or any `.map` file in `dist/` fails the build. There is no override.
+- The module may also send `levels`: up to 4 prices above and 4 below the last closed candle, already
+  chosen, joined, ordered and measured (distance in % and in average daily ranges). `web/` only lists
+  them as text (`src/chart/LevelsPanel.tsx`); it draws no line for them and decides nothing. The page
+  hands the module the last 30 complete days.
 - Tests here use `src/overlay/fake.ts`, a deliberately silly overlay. No test in `web/` may load
   the private module or store anything it produced. Green CI therefore says nothing about the
   real indicators or their phrases; those tests live in `indicators/` and run only locally.
-- The page carries no disclaimer copy (single expert user, D3); the day cut is 00:00 UTC (D23).
+- The page carries no disclaimer copy (single expert user, D3); the day turns at 03:00 UTC, midnight in
+  São Paulo (D55).
 - From the phone: the dev server accepts `*.ts.net` hosts so `tailscale serve` (tailnet only) can
   reach it. **Never `tailscale funnel`** this port with the flag on: that publishes the module
   source to the internet under the same host name, and nothing in the code can stop it.

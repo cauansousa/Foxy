@@ -34,7 +34,7 @@ describe("runOverlay", () => {
     const candles = series(4);
     const daily = [candle(-300)];
     runOverlay(spy, { candles, daily, interval: "5m", tickSize: "0.01" });
-    expect(seen).toEqual({ candles, daily, interval: "5m", tickSize: "0.01", dayCutUtcMs: 0 });
+    expect(seen).toEqual({ candles, daily, interval: "5m", tickSize: "0.01", dayCutUtcMs: 3 * 3_600_000 });
   });
 
   it("waits while there are no candles or no tick size", () => {
@@ -134,7 +134,7 @@ describe("runOverlay", () => {
       }),
       { ...base, candles: series(5) },
     );
-    expect(view).toEqual({ kind: "ok", lines: [{ price: 13, label: "vale", from: T0, to: T0 + 99 * STEP, side: "none" }], marks: [], phrases: [], notices: ["ok"] });
+    expect(view).toEqual({ kind: "ok", lines: [{ price: 13, label: "vale", from: T0, to: T0 + 99 * STEP, side: "none" }], marks: [], phrases: [], notices: ["ok"], levels: undefined });
   });
 
   it("drawKey changes only when lines or marks change", () => {
@@ -162,5 +162,17 @@ describe("loadOverlay", () => {
     expect(await loadOverlay(true, [async () => { throw new Error("syntax"); }])).toEqual({ kind: "broken" });
     expect(await loadOverlay(true, [async () => ({ compute: () => null })])).toEqual({ kind: "broken" });
     expect(await loadOverlay(true, [async () => ({ marker: "x" })])).toEqual({ kind: "broken" });
+  });
+});
+
+describe("levels", () => {
+  it("hands the module's levels to the screen as sent, and none when it sends none", () => {
+    const view = runOverlay(fakeOverlay, { ...base, candles: series(5) });
+    if (view.kind !== "ok") throw new Error(view.kind);
+    expect(view.levels?.above.map((l) => l.distancePct)).toEqual([1, 2]);
+    expect(view.levels?.below[0]?.names).toEqual(["fake -1", "fake colado"]);
+    const bare: OverlayModule = { marker: "x", compute: (input) => ({ ...fakeOverlay.compute(input), levels: undefined }) };
+    const none = runOverlay(bare, { ...base, candles: series(5) });
+    expect(none.kind === "ok" && none.levels).toBeUndefined();
   });
 });
