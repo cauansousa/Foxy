@@ -17,10 +17,30 @@ O formato das linhas está no topo de `book.py`.
 - A cada 10 s, por faixa de **10 USDT de preço absoluto**: quantidade em **BTC** no fim da janela, e a mínima e a máxima dentro dela. Parede que ficou a janela toda tem mínima alta; parede que apareceu e sumiu só aparece na máxima.
 - Só o trecho em que o livro é completo (hoje cerca de 2% para cada lado do preço). Cada janela diz onde o trecho começa e termina.
 
+## Servir ao gráfico (M6.2a)
+
+    python3 harness/tools/orderbook/book.py serve
+
+Sobe `http://127.0.0.1:8766` (só nesta máquina; pedido com outro nome de servidor recebe 403). Lê apenas os arquivos gravados: **não fala com a Binance**, então não gasta orçamento. Pode cair ou reiniciar sem afetar a gravação.
+
+`GET /liquidity?interval=5m|1h&from=<ms>[&to=<ms>]` devolve:
+
+    { "band": 10, "unit": "BTC",
+      "columns": [ { "t": <abertura do candle, ms UTC>, "lo": .., "hi": .., "coverage": 0..1,
+                     "bids": [[faixa, q], ...], "asks": [[faixa, q], ...] } ],
+      "now": { "t": <fim da última janela>, "lo", "hi", "bids", "asks" } | null }
+
+- `q` de uma coluna = média da quantidade no fim de cada janela de 10 s gravada dentro do candle. Em `now`, a quantidade no fim da última janela.
+- `lo`/`hi` = trecho completo durante a coluna inteira; só vêm faixas dentro dele.
+- `coverage` = fração do candle coberta por janelas. Candle sem janela não vem. O candle em formação vem por último.
+- `now` é `null` se a última janela tem mais de 30 s ou o livro está em buraco.
+- No máximo 500 colunas por pedido; o servidor guarda as 520 mais recentes de cada intervalo.
+- Dado puro: sem regra de zona, sem porcentagem.
+
 ## Conferência
 - A cada hora o gravador tira uma foto pequena (1000 níveis por lado, peso 50) e compara com o livro local quando o fluxo passa dela. Grava uma linha `C` com: níveis iguais, níveis que mudaram depois da foto (esperado) e níveis **divergentes**. Divergente tem que ser zero; o `summary` mostra o pior caso do dia.
 - A conferência só alcança os 1000 níveis mais próximos do preço. O resto do trecho completo não tem como ser conferido de graça.
-- Testes offline, sem rede: `cd harness/tools/orderbook && python3 -m unittest test_book`
+- Testes offline, sem rede: `cd harness/tools/orderbook && python3 -m unittest`
 - Para testar ao vivo sem misturar com a gravação contínua: `python3 harness/tools/orderbook/book.py --data-dir <outra pasta> record --minutes 2 --check`
 
 ## Limites

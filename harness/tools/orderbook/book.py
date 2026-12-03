@@ -7,6 +7,9 @@ Não contém regra de zona nem cálculo nenhum: só grava.
   python3 harness/tools/orderbook/book.py record            # roda até ser interrompido
   python3 harness/tools/orderbook/book.py record --minutes 5
   python3 harness/tools/orderbook/book.py summary
+  python3 harness/tools/orderbook/book.py serve              # JSON em http://127.0.0.1:8766 para o gráfico
+
+"serve" lê só os arquivos gravados: não fala com a Binance.
 
 Como funciona: uma foto do livro por REST (5000 níveis por lado) e, por cima
 dela, o fluxo de diferenças do WebSocket, conferido pelo número de sequência
@@ -408,7 +411,8 @@ def record(args):
     def close_window(ts_ms):
         nonlocal windows_since_key, need_key
         bid, ask = book.best()
-        key = need_key or windows_since_key >= KEY_EVERY
+        new_day = out.day != datetime.now(timezone.utc).strftime("%Y-%m-%d")  # cada arquivo começa com uma janela completa
+        key = need_key or windows_since_key >= KEY_EVERY or new_day
         lo_band, hi_band = -(-book.lo // (BAND * 100)) * BAND, book.hi // (BAND * 100) * BAND - BAND
         rows = []
         if key:
@@ -599,6 +603,225 @@ def summary(_args):
     print(f"\ntotal em disco: {total / 1e6:.2f} MB em {len(files)} arquivo(s)")
 
 
+# ---------------------------------------------------------------- servir ao gráfico (só leitura dos arquivos)
+INTERVALS = {"5m": 300_000, "1h": 3_600_000}
+KEEP_COLUMNS = 520  # colunas guardadas por intervalo (o gráfico pede até 500)
+NOW_MAX_AGE_S = 30
+
+
+class Agg:
+    """Colunas de um intervalo de candle: por faixa, a média do "fim" das janelas gravadas dentro do candle."""
+
+    def __init__(self, interval_ms):
+        self.interval = interval_ms
+        self.done = collections.OrderedDict()  # abertura do candle -> coluna pronta
+        self.t = None  # candle em andamento
+        self.n = 0
+        self.acc, self.since = {}, {}
+        self.lo = self.hi = None
+
+    def _column(self, state):
+        out = {"B": [], "A": []}
+        lo, hi = self.lo, self.hi
+        for cell in set(self.acc) | set(state):
+            band = cell[1]
+            if band * 100 < lo or (band + BAND) * 100 > hi:
+                continue
+            total = self.acc.get(cell, 0) + state.get(cell, 0) * (self.n - self.since.get(cell, 0))
+            if total > 0:
+                out[cell[0]].append([band, round(total / self.n / 1e8, 5)])
+        return {
+            "t": self.t,
+            "lo": lo / 100,
+            "hi": hi / 100,
+            "coverage": round(min(1.0, self.n * WINDOW_S * 1000 / self.interval), 4),
+            "bids": sorted(out["B"]),
+            "asks": sorted(out["A"]),
+        }
+
+    def _close(self, state):
+        if self.t is not None and self.n:
+            self.done[self.t] = self._column(state)
+            while len(self.done) > KEEP_COLUMNS:
+                self.done.popitem(last=False)
+        self.n, self.acc, self.since, self.lo, self.hi = 0, {}, {}, None, None
+
+    def before_window(self, ts_ms, state, changed):
+        """Chamado antes de `state` receber as mudanças da janela. changed = células que vão mudar."""
+        t = (ts_ms - 1) // self.interval * self.interval
+        if t != self.t:
+            self._close(state)
+            self.t = t
+        for cell in changed:
+            old = state.get(cell, 0)
+            if old:
+                self.acc[cell] = self.acc.get(cell, 0) + old * (self.n - self.since.get(cell, 0))
+            self.since[cell] = self.n
+
+    def after_window(self, lo, hi):
+        self.n += 1
+        self.lo = lo if self.lo is None else max(self.lo, lo)
+        self.hi = hi if self.hi is None else min(self.hi, hi)
+
+    def columns(self, state, t_from, t_to):
+        cols = [c for t, c in self.done.items() if t_from <= t <= t_to]
+        if self.t is not None and self.n and t_from <= self.t <= t_to:
+            cols.append(self._column(state))
+        return cols[-500:]
+
+
+class Follower:
+    """Acompanha os arquivos gravados, do mais antigo ao atual, sem reler o que já leu."""
+
+    def __init__(self, data_dir):
+        self.dir = Path(data_dir)
+        self.aggs = {name: Agg(ms) for name, ms in INTERVALS.items()}
+        self.state = {}  # (lado, faixa) -> quantidade (1e-8 BTC) no fim da última janela
+        self.valid = False  # False = em buraco: o estado não vale até a próxima janela completa
+        self.last = None  # (ms, completo_de, completo_ate) da última janela
+        self.day, self.offset = None, 0
+        self.head, self.rows = None, []
+
+    def _days(self):
+        return sorted({f.name[5:15] for f in self.dir.glob("book-*.csv*")})
+
+    def _read_new(self, day):
+        """Linhas completas ainda não lidas do arquivo do dia (o .csv, ou o .gz depois de compactado)."""
+        path = self.dir / f"book-{day}.csv"
+        if path.exists():
+            with path.open("rb") as f:
+                f.seek(self.offset)
+                data = f.read()
+        elif (self.dir / f"book-{day}.csv.gz").exists():
+            with gzip.open(self.dir / f"book-{day}.csv.gz", "rb") as f:
+                f.seek(self.offset)
+                data = f.read()
+        else:
+            return []
+        end = data.rfind(b"\n") + 1
+        self.offset += end
+        return data[:end].decode().splitlines()
+
+    def _finish_window(self):
+        if self.head is None:
+            return
+        p, rows = self.head, self.rows
+        self.head, self.rows = None, []
+        ts, key = int(p[1]), p[2] == "key"
+        lo, hi = units(p[6], 2), units(p[7], 2)
+        if not key and not self.valid:
+            return  # mudanças sem base: espera a próxima janela completa
+        new = {(r[0], int(r[1])): units(r[2], 8) for r in rows}
+        if key:
+            # Vale também depois de um buraco: self.state é o que as janelas já contadas do candle
+            # tinham, e a conta delas precisa fechar com esses valores antes de o livro novo entrar.
+            changed = {c: new.get(c, 0) for c in set(self.state) | set(new)}
+        else:
+            changed = new
+        for agg in self.aggs.values():
+            agg.before_window(ts, self.state, changed)
+        for cell, q in changed.items():
+            if q:
+                self.state[cell] = q
+            else:
+                self.state.pop(cell, None)
+        for agg in self.aggs.values():
+            agg.after_window(lo, hi)
+        self.valid, self.last = True, (ts, lo, hi)
+
+    def update(self, settle_s=0.5):
+        days = self._days()
+        if not days:
+            return
+        if self.day is None:
+            # só o que cabe nas colunas guardadas: 500 candles de 1 h são uns 21 dias
+            first = datetime.fromtimestamp(time.time() - KEEP_COLUMNS * 3600, timezone.utc).strftime("%Y-%m-%d")
+            self.day = next((d for d in days if d >= first), days[-1])
+        while True:
+            for line in self._read_new(self.day):
+                p = line.split(",")
+                if p[0] in "BA":
+                    if self.head is not None:
+                        self.rows.append(p)
+                    continue
+                self._finish_window()
+                if p[0] == "T":
+                    self.head = p
+                elif p[0] == "H":
+                    self.valid = False
+            later = [d for d in days if d > self.day]
+            if not later:
+                break
+            self.day, self.offset = later[0], 0
+        # A última janela não tem linha seguinte para fechá-la: vale quando o arquivo parou de crescer.
+        path = self.dir / f"book-{self.day}.csv"
+        if self.head is not None and (not path.exists() or time.time() - path.stat().st_mtime > settle_s):
+            self._finish_window()
+
+    def liquidity(self, interval, t_from, t_to):
+        self.update()
+        now = None
+        if self.valid and self.last and time.time() - self.last[0] / 1000 <= NOW_MAX_AGE_S:
+            ts, lo, hi = self.last
+            side = {"B": [], "A": []}
+            for (s, band), q in self.state.items():
+                if band * 100 >= lo and (band + BAND) * 100 <= hi:
+                    side[s].append([band, q / 1e8])
+            now = {"t": ts, "lo": lo / 100, "hi": hi / 100, "bids": sorted(side["B"]), "asks": sorted(side["A"])}
+        return {"band": BAND, "unit": "BTC", "columns": self.aggs[interval].columns(self.state, t_from, t_to), "now": now}
+
+
+def serve(args):
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import parse_qs, urlparse
+
+    follower, lock = Follower(DATA), threading.Lock()
+    with lock:
+        follower.update()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def reply(self, code, body):
+            data = json.dumps(body, separators=(",", ":")).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            # Só para esta máquina: recusa pedido que chegou com outro nome de servidor (página de fora apontando para cá).
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+            if host not in ("127.0.0.1", "localhost"):
+                return self.reply(403, {"error": "só local"})
+            url = urlparse(self.path)
+            if url.path != "/liquidity":
+                return self.reply(404, {"error": "rota desconhecida"})
+            q = parse_qs(url.query)
+            try:
+                interval = q["interval"][0]
+                t_from = int(q["from"][0])
+                t_to = int(q["to"][0]) if "to" in q else 1 << 62
+                if interval not in INTERVALS:
+                    raise ValueError
+            except (KeyError, ValueError, IndexError):
+                return self.reply(400, {"error": "use /liquidity?interval=5m|1h&from=<ms>[&to=<ms>]"})
+            with lock:
+                body = follower.liquidity(interval, t_from, t_to)
+            self.reply(200, body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    print(f"servindo http://127.0.0.1:{server.server_address[1]}/liquidity (só leitura de {DATA})", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--data-dir", help="outra pasta de dados (para testar sem misturar com a gravação contínua)")
@@ -609,6 +832,9 @@ def main():
     r.add_argument("--check", action="store_true", help="com --minutes: faz uma conferência contra a Binance 20 s antes de terminar")
     r.set_defaults(fn=record)
     sub.add_parser("summary", help="resume o que foi gravado: tamanho por dia, buracos, cobertura").set_defaults(fn=summary)
+    v = sub.add_parser("serve", help="serve o que foi gravado, em JSON, só em 127.0.0.1")
+    v.add_argument("--port", type=int, default=8766)
+    v.set_defaults(fn=serve)
     args = p.parse_args()
     if args.data_dir:
         global DATA
