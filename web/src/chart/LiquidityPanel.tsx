@@ -3,7 +3,7 @@
 
 import { FLOORS, HEAT_SPAN, NOW_SPAN, readBand } from "../liquidity";
 import type { Candle } from "../marketdata";
-import { HEAT_COLORS } from "./liquidityLayer";
+import { ASK_COLORS, BID_COLORS } from "./liquidityLayer";
 import { formatClock, formatDateTime } from "./time";
 import type { LiquidityState } from "./useLiquidity";
 
@@ -48,13 +48,21 @@ export function LiquidityPanel({ on, onToggle, floor, onFloor, liquidity, hovere
                 </option>
               ))}
             </select>
+            compra
             <span className="chart-liquidity-ramp" aria-hidden="true">
-              {HEAT_COLORS.map((c) => (
+              {BID_COLORS.map((c) => (
                 <i key={c} style={{ background: c }} />
               ))}
             </span>
-            ≥ {btc(HEAT_SPAN * floor)} BTC por faixa de {usdt(data.band)} USDT (média no candle; abaixo do piso não é desenhado) · barra cheia na borda direita = {btc(NOW_SPAN * floor)} BTC
+            venda
+            <span className="chart-liquidity-ramp" aria-hidden="true">
+              {ASK_COLORS.map((c) => (
+                <i key={c} style={{ background: c }} />
+              ))}
+            </span>
+            ≥ {btc(HEAT_SPAN * floor)} BTC por faixa de {usdt(data.band)} USDT (média no candle) · barra cheia na borda direita = {btc(NOW_SPAN * floor)} BTC
           </span>
+          <span className="chart-liquidity-key">Traço = ordens paradas no livro naquele preço; comprimento = por quantos candles seguidos a média passou do piso; mais forte = mais BTC.</span>
           {first && last && (
             <span className="muted num">
               Gravado de {formatDateTime(first.openTime)} a {formatClock(last.openTime)} · {data.columns.length} candles

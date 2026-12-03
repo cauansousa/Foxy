@@ -14,12 +14,10 @@ const BID = "rgba(46, 189, 133, 0.45)";
 const ASK = "rgba(255, 107, 129, 0.45)";
 const NOW_MAX_LENGTH = 110;
 
-/** One hue, from a faint amber to a clear yellow, never opaque: the candles stay on top and sharp. Also used by the legend. */
-export const HEAT_COLORS: readonly string[] = Array.from({ length: HEAT_LEVELS }, (_, i) => {
-  const t = i / (HEAT_LEVELS - 1);
-  const mix = (a: number, b: number) => Math.round(a + (b - a) * t);
-  return `rgba(${mix(190, 255)}, ${mix(150, 220)}, ${mix(70, 60)}, ${(0.3 + 0.4 * t).toFixed(2)})`;
-});
+/** Same colours as the bars of the present book: green for resting buy orders, red for resting sell orders; stronger = more quantity. Never opaque. */
+const ramp = (rgb: string): readonly string[] => Array.from({ length: HEAT_LEVELS }, (_, i) => `rgba(${rgb}, ${(0.3 + (0.55 * i) / (HEAT_LEVELS - 1)).toFixed(2)})`);
+export const BID_COLORS = ramp("46, 189, 133");
+export const ASK_COLORS = ramp("255, 107, 129");
 
 export interface LiquidityShown {
   data: LiquidityData;
@@ -80,7 +78,8 @@ export class LiquidityLayer implements ISeriesPrimitive<Time> {
       };
       const plan = planHeat(data.columns, data.band, floor, xOf, yOf, timeScale.options().barSpacing, mediaSize.width);
       fill(plan.edges, EDGE);
-      plan.levels.forEach((rects, i) => fill(rects, HEAT_COLORS[i]!));
+      plan.bids.forEach((rects, i) => fill(rects, BID_COLORS[i]!));
+      plan.asks.forEach((rects, i) => fill(rects, ASK_COLORS[i]!));
       if (data.now) {
         const now = planNow(data.now, data.band, floor, yOf, mediaSize.width, NOW_MAX_LENGTH);
         fill(now.bids, BID);

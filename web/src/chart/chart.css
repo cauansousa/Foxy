@@ -192,3 +192,6 @@
   padding: 4px 12px;
   background: var(--panel, #11151c);
 }
+.chart-liquidity-key {
+  color: var(--muted);
+}

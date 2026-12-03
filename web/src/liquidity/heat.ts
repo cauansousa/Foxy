@@ -25,11 +25,13 @@ export function levelOf(qty: number, floor: number): number {
   return Math.min(HEAT_LEVELS, 1 + Math.floor(t * (HEAT_LEVELS - 1)));
 }
 
-/** One band of one column that reaches the floor: prices [from, to). */
+/** One side of one band of one column that reaches the floor: prices [from, to). */
 export interface Run {
   from: number;
   to: number;
   level: number;
+  /** Resting buy orders (bid) or resting sell orders (ask). */
+  side: "bid" | "ask";
 }
 
 /** Quantity per band with both sides added: over a candle the price moves, so a band can hold bids and asks. */
@@ -44,14 +46,21 @@ export function totals(column: LiquidityColumn, band: number): Map<number, numbe
   return out;
 }
 
-/** The bands of a column that reach the floor, lowest price first. */
+/**
+ * The walls of a column, lowest price first: each side of each band is held
+ * against the floor on its own. Over a candle the price moves, so a band can
+ * hold a bid wall and an ask wall; then both are given, bid first.
+ */
 export function wallsOf(column: LiquidityColumn, band: number, floor: number): Run[] {
   const runs: Run[] = [];
-  for (const [key, qty] of [...totals(column, band)].sort((x, y) => x[0] - y[0])) {
-    const level = levelOf(qty, floor);
-    if (level > 0) runs.push({ from: key * band, to: (key + 1) * band, level });
+  for (const side of ["bid", "ask"] as const) {
+    for (const [price, qty] of side === "bid" ? column.bids : column.asks) {
+      const level = levelOf(qty, floor);
+      const key = Math.round(price / band);
+      if (level > 0) runs.push({ from: key * band, to: (key + 1) * band, level, side });
+    }
   }
-  return runs;
+  return runs.sort((x, y) => x.from - y.from || (x.side === "bid" ? -1 : 1));
 }
 
 export interface BandReading {

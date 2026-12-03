@@ -106,3 +106,50 @@ Lupa, 03/dez/2026. Só este arquivo foi escrito. Sem fórmula, sem coeficiente, 
 
 ### Para commitar
 Os arquivos de `web/` das três tarefas (#39, #40, #45) podem ir, por nome. Os screenshots não entram no repositório.
+
+---
+
+## #46 traços de liquidez com o lado (03/dez/2026)
+
+### Veredito: **Não pronta, por uma frase da legenda (46.1).** O desenho em si passa.
+
+**O que eu rodei e vi (fato):** `web` com 256 testes passando, `tsc` limpo, build padrão e `check-dist` aprovados. Li o diff inteiro. Vi o screenshot real da Viga em 5min, com 173 candles gravados e um dia de queda forte.
+
+### O que passa
+- **O lado vem do dado, não de regra.** O gravador já separa compra e venda; a tela só pinta cada um com a cor das barras da direita. Nada privado em `web/`; testes com livro inventado.
+- **Piso por lado.** Antes o piso valia para compra mais venda somadas na faixa; agora vale para cada lado sozinho. É mais correto: duas quantidades pequenas de lados opostos não viram parede. A Viga avisou a mudança. Faixa com parede dos dois lados no mesmo candle mostra os dois, e há teste.
+- **Escala absoluta mantida.** O piso continua sendo um número escolhido na tela, igual para todas as colunas.
+- **Legível no screenshot:** verde abaixo do preço, vermelho acima, candles nítidos por cima.
+
+### 46.1 IMPORTANTE (segura): a legenda diz mais do que o traço mede
+- **Texto na tela:** "Traço = ordens paradas no livro naquele preço; comprimento = quanto tempo ficaram; mais forte = mais BTC." E a linha da escala perdeu o "(média no candle)" que tinha.
+- **O que o traço é de fato:** em cada candle, a faixa leva traço se a **média** da quantidade naquele candle passou do piso. O traço tem sempre a largura do candle inteiro.
+- **Cenário:** uma ordem de 300 BTC fica 10 segundos no livro e é retirada (o caso clássico de ordem falsa). Num candle de 5 minutos a média dá 10 BTC: aparece um traço de candle inteiro, igual ao de uma parede firme de 10 BTC que ficou os 5 minutos. No gráfico de 60 minutos, uma ordem grande que ficou 6 minutos vira um traço de uma hora. A legenda manda ler isso como "ficaram esse tempo".
+- É o meu I7 da rodada 3 chegando à tela: duração só se afirma com o que mede duração. O gravador guarda mínima e máxima por janela justamente para isso; a tela ainda usa só a média.
+- **Para fechar, sem virar aviso e ainda em uma linha:** devolver "média no candle" à linha da escala, e trocar "comprimento = quanto tempo ficaram" por algo que seja verdade, por exemplo "comprimento = por quantos candles seguidos a média passou do piso". Se a Viga e o Tick quiserem que "quanto tempo ficaram" seja verdade, o caminho é o servidor mandar por quanto do candle a faixa esteve acima do piso; aí é tarefa nova, não esta.
+
+### Detalhes (não seguram)
+- **46.2 Três coisas na tela usam verde e vermelho:** candles, linhas pontilhadas dos níveis do indicador e, agora, os traços do livro. No screenshot, traços vermelhos de venda e linhas vermelhas de nível ficam lado a lado e se confundem num olhar rápido. As linhas são pontilhadas e os traços são contínuos; dá para distinguir, mas custa atenção.
+- **46.3 Verde não é "sinal de compra".** Traço verde é ordem de compra parada abaixo do preço. A legenda de cor diz "compra" e "venda" sem mais. Com as setas verdes e vermelhas do indicador na mesma tela, a leitura cruzada é fácil. Como a tela é só dele e ele pediu as cores assim, registro e sigo.
+- **46.4 Traço contínuo não é necessariamente a mesma ordem.** Faixa que fica acima do piso por vários candles pode ser uma ordem que ficou ou várias que se revezaram. Limite do formato, já dito na revisão do gravador (M5).
+- Não testado por ninguém: 60min e celular.
+
+### Nota sobre o gravador (fato, de passagem)
+A madrugada teve queda forte, e os caminhos que ninguém tinha exercitado rodaram de verdade: nove renovações de foto com o preço na borda, uma queda de conexão real com retomada em 30 segundos, e treze conferências horárias com zero divergentes. O trecho conhecido chegou a mais de 5% acima do preço por causa das renovações. A ressalva do M8 continua (a conferência não enxerga ordem fantasma), mas o defeito M1 corrigido não deu sinal. O ritmo subiu para cerca de 29 MB por dia sem compactar num dia agitado.
+
+---
+
+## Reconferência da #46 (03/dez/2026)
+
+### Veredito: **Pronta.**
+
+- **46.1 fechado.** Conferi no código: a linha da escala voltou a dizer "(média no candle)", e a frase da legenda agora é "comprimento = por quantos candles seguidos a média passou do piso". As duas afirmações são verdadeiras para o que o traço mede, e a legenda continua em uma linha.
+- `web`: 256 testes passam, `tsc` limpo, build padrão e `check-dist` aprovados.
+- Não vi o texto novo na tela: não há screenshot posterior ao ajuste. A Viga diz que conferiu no navegador; fica como relato dela.
+
+**Fica registrado, sem segurar:**
+- A tela ainda não sabe dizer quanto tempo uma ordem ficou dentro do candle. Ordem grande e breve continua aparecendo igual a parede pequena e firme; a diferença é que agora a legenda não afirma o contrário. Se o Cauan quiser essa distinção (é o que separa parede de ordem falsa), é tarefa nova: o gravador já guarda mínima e máxima por janela, falta o servidor entregar e a tela desenhar.
+- Os detalhes 46.2 a 46.4 seguem como estavam. 60min e celular continuam sem teste.
+
+### Para commitar
+Os arquivos de `web/` desta tarefa, por nome. Screenshots não entram no repositório.

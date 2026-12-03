@@ -132,12 +132,13 @@ What to know:
 `127.0.0.1:8766`. The dev server forwards `/liq` to it (`vite.config.ts`), so the chart reads it
 from its own origin and no other port is exposed. The chart paints it as data, with no rule on top:
 
-- walls over time: for each candle, every 10 USDT band that held at least a **floor** in BTC
-  (average over the candle, bids plus asks) gets a thin stroke, coloured by the absolute quantity
-  from the floor up to 4x the floor. A band under the floor is not painted at all, and there is no
-  background, so a wall that stays becomes one continuous thin line and the candles stay sharp.
-  The floor is chosen next to the switch (5, 10, 20 or 50 BTC) and is the same for every column,
-  whatever is loaded.
+- walls over time: for each candle, every 10 USDT band that held at least a **floor** in BTC on
+  one side (average over the candle) gets a thin stroke: green for resting buy orders (bids), red
+  for resting sell orders (asks), the same colours as the bars at the right, stronger with the
+  absolute quantity from the floor up to 4x the floor. Under the floor nothing is painted, and
+  there is no background, so a wall that stays becomes one continuous thin line and the candles
+  stay sharp. The floor is chosen next to the switch (5, 10, 20 or 50 BTC) and is the same for
+  every column, whatever is loaded.
 - at the right edge, bars for the book as it rests now (bids and asks apart, every band); a bar of
   full length stands for 2x the floor, written next to the scale.
 - the drawing ends where the data ends: nothing above or below the price range the recorder knows

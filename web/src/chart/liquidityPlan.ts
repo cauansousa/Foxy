@@ -17,8 +17,9 @@ export const WALL_THICKNESS = 3;
 export interface HeatPlan {
   /** Two hairlines per column, at the lowest and highest price the book is known for: the data ends there. */
   edges: Rect[];
-  /** levels[i] = strokes of colour step i + 1. Bands below the floor are not here: they are not painted. */
-  levels: Rect[][];
+  /** bids[i] / asks[i] = strokes of colour step i + 1 for resting buy / sell orders. Below the floor nothing is painted. */
+  bids: Rect[][];
+  asks: Rect[][];
 }
 
 /**
@@ -35,22 +36,28 @@ export function planHeat(
   columnWidth: number,
   viewWidth: number,
 ): HeatPlan {
-  const plan: HeatPlan = { edges: [], levels: Array.from({ length: HEAT_LEVELS }, () => []) };
+  const steps = (): Rect[][] => Array.from({ length: HEAT_LEVELS }, () => []);
+  const plan: HeatPlan = { edges: [], bids: steps(), asks: steps() };
   const half = columnWidth / 2;
   for (const column of columns) {
     const centre = xOf(column.openTime);
     if (centre === null || centre + half < 0 || centre - half > viewWidth) continue;
     const x = centre - half;
     plan.edges.push({ x, y: yOf(column.to), w: columnWidth, h: 1 }, { x, y: yOf(column.from) - 1, w: columnWidth, h: 1 });
-    for (const wall of wallsOf(column, band, floor)) {
+    const walls = wallsOf(column, band, floor);
+    walls.forEach((wall, i) => {
       // Nothing is painted outside the known range, even for a band that straddles its edge.
       const yTop = yOf(Math.min(wall.to, column.to));
       const yBottom = yOf(Math.max(wall.from, column.from));
       const tall = yBottom - yTop;
-      if (!(tall > 0)) continue;
+      if (!(tall > 0)) return;
       const h = Math.min(tall, WALL_THICKNESS);
-      plan.levels[wall.level - 1]!.push({ x, y: yTop + (tall - h) / 2, w: columnWidth, h });
-    }
+      const y = yTop + (tall - h) / 2;
+      // A band with a wall on both sides in the same candle: asks take the upper half of the stroke, bids the lower.
+      const shared = walls[i - 1]?.from === wall.from || walls[i + 1]?.from === wall.from;
+      const rect = !shared ? { x, y, w: columnWidth, h } : { x, y: wall.side === "ask" ? y : y + h / 2, w: columnWidth, h: h / 2 };
+      (wall.side === "bid" ? plan.bids : plan.asks)[wall.level - 1]!.push(rect);
+    });
   }
   return plan;
 }

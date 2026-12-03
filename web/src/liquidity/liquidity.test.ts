@@ -78,11 +78,23 @@ describe("heat scale", () => {
     for (let q = 10; q < 60; q += 0.5) expect(levelOf(q + 0.5, 10)).toBeGreaterThanOrEqual(levelOf(q, 10));
   });
 
-  it("the level of a band depends only on its own quantity and the floor, not on what else is loaded", () => {
+  it("the level of a wall depends only on its own quantity and the floor, not on what else is loaded", () => {
     const alone = wallsOf(column([[1000, 25]]), 10, 10);
     const crowded = wallsOf(column([[990, 3], [1000, 25], [1010, 9000]]), 10, 10);
-    expect(alone).toEqual([{ from: 1000, to: 1010, level: 4 }]);
-    expect(crowded).toEqual([{ from: 1000, to: 1010, level: 4 }, { from: 1010, to: 1020, level: HEAT_LEVELS }]); // 990 is under the floor
+    expect(alone).toEqual([{ from: 1000, to: 1010, level: 4, side: "bid" }]);
+    expect(crowded).toEqual([
+      { from: 1000, to: 1010, level: 4, side: "bid" },
+      { from: 1010, to: 1020, level: HEAT_LEVELS, side: "bid" },
+    ]); // 990 is under the floor
+  });
+
+  it("keeps the side of each wall; a band with both gives both, bid first", () => {
+    const walls = wallsOf(column([[1000, 15]], [[1000, 400], [1020, 12], [1030, 4]]), 10, 10);
+    expect(walls).toEqual([
+      { from: 1000, to: 1010, level: 2, side: "bid" },
+      { from: 1000, to: 1010, level: HEAT_LEVELS, side: "ask" },
+      { from: 1020, to: 1030, level: 1, side: "ask" },
+    ]);
   });
 
   it("a higher floor shows fewer walls", () => {

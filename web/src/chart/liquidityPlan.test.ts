@@ -8,8 +8,8 @@ const FLOOR = 10;
 // A made-up screen: candle i is centred at x = 100 + 10 i, and price p sits at y = 2000 - p (a 10 USDT band is 10 px tall).
 const xOf = (t: number) => 100 + ((t - T0) / STEP) * 10;
 const yOf = (p: number) => 2000 - p;
-const col = (i: number, bids: [number, number][], from = 995, to = 1045): LiquidityColumn => ({ openTime: T0 + i * STEP, coverage: 1, from, to, bids, asks: [] });
-const strokes = (plan: ReturnType<typeof planHeat>) => plan.levels.flat();
+const col = (i: number, bids: [number, number][], from = 995, to = 1045, asks: [number, number][] = []): LiquidityColumn => ({ openTime: T0 + i * STEP, coverage: 1, from, to, bids, asks });
+const strokes = (plan: ReturnType<typeof planHeat>) => [...plan.bids.flat(), ...plan.asks.flat()];
 
 describe("planHeat", () => {
   it("a band under the floor is not painted at all: no block, no background", () => {
@@ -19,9 +19,27 @@ describe("planHeat", () => {
 
   it("a wall is a thin stroke centred on its band, coloured by its absolute quantity", () => {
     const plan = planHeat([col(0, [[1000, 10], [1020, 400]])], 10, FLOOR, xOf, yOf, 10, 1000);
-    expect(plan.levels[0]).toEqual([{ x: 95, y: 990 + (10 - WALL_THICKNESS) / 2, w: 10, h: WALL_THICKNESS }]);
-    expect(plan.levels[HEAT_LEVELS - 1]).toEqual([{ x: 95, y: 970 + (10 - WALL_THICKNESS) / 2, w: 10, h: WALL_THICKNESS }]);
+    expect(plan.bids[0]).toEqual([{ x: 95, y: 990 + (10 - WALL_THICKNESS) / 2, w: 10, h: WALL_THICKNESS }]);
+    expect(plan.bids[HEAT_LEVELS - 1]).toEqual([{ x: 95, y: 970 + (10 - WALL_THICKNESS) / 2, w: 10, h: WALL_THICKNESS }]);
     expect(strokes(plan)).toHaveLength(2);
+  });
+
+  it("resting buy orders and resting sell orders go to different colours", () => {
+    const plan = planHeat([col(0, [[1000, 15]], 995, 1045, [[1030, 15]])], 10, FLOOR, xOf, yOf, 10, 1000);
+    expect(plan.bids.flat()).toEqual([{ x: 95, y: 990 + (10 - WALL_THICKNESS) / 2, w: 10, h: WALL_THICKNESS }]);
+    expect(plan.asks.flat()).toEqual([{ x: 95, y: 960 + (10 - WALL_THICKNESS) / 2, w: 10, h: WALL_THICKNESS }]);
+  });
+
+  it("each side is held against the floor on its own: two small sides do not add up to a wall", () => {
+    const plan = planHeat([col(0, [[1000, 6]], 995, 1045, [[1000, 6]])], 10, FLOOR, xOf, yOf, 10, 1000);
+    expect(strokes(plan)).toEqual([]);
+  });
+
+  it("a band with a wall on both sides in one candle shows both: sell on the upper half of the stroke, buy on the lower", () => {
+    const plan = planHeat([col(0, [[1000, 15]], 995, 1045, [[1000, 15]])], 10, FLOOR, xOf, yOf, 10, 1000);
+    const y = 990 + (10 - WALL_THICKNESS) / 2;
+    expect(plan.asks.flat()).toEqual([{ x: 95, y, w: 10, h: WALL_THICKNESS / 2 }]);
+    expect(plan.bids.flat()).toEqual([{ x: 95, y: y + WALL_THICKNESS / 2, w: 10, h: WALL_THICKNESS / 2 }]);
   });
 
   it("a wall that stays candle after candle is one continuous line: strokes touch side by side at the same height", () => {
