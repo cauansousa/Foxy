@@ -39,3 +39,6 @@ harness/tools/oracle-gap/data/
 harness/tools/orderbook/data/
 
 __pycache__/
+
+# perfil de volume: cache fora do git
+harness/tools/volume-profile/data/

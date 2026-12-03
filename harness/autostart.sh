@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs user LaunchAgents so the board, the local chart (with the private
 # indicator), caffeinate, the oracle-gap collector and the
-# order-book recorder and its local server start at login and restart if they die.
+# order-book recorder, its local server and the volume profile start at login and restart if they die.
 #   bash harness/autostart.sh           install / reload
 #   bash harness/autostart.sh remove    unload and delete
 # Logs: ~/Library/Logs/foxy/. Reached from the phone through `tailscale serve`
@@ -12,7 +12,7 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 AGENTS="$HOME/Library/LaunchAgents"
 LOGS="$HOME/Library/Logs/foxy"
 PATH_ENV="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
-LABELS=(com.foxy.board com.foxy.chart com.foxy.caffeinate com.foxy.oraclegap com.foxy.orderbook com.foxy.bookserve)
+LABELS=(com.foxy.board com.foxy.chart com.foxy.caffeinate com.foxy.oraclegap com.foxy.orderbook com.foxy.bookserve com.foxy.vprofile)
 
 unload() {
   for l in "${LABELS[@]}"; do
@@ -74,6 +74,9 @@ plist com.foxy.orderbook "$REPO" "" \
 # M6.2a: serves the recorded book to the chart on 127.0.0.1:8766 (vite proxies /liq).
 plist com.foxy.bookserve "$REPO" "" \
   /opt/homebrew/bin/python3 harness/tools/orderbook/book.py serve
+# M6.2b: volume per price from Binance spot, cache in harness/tools/volume-profile/data/ (gitignored).
+plist com.foxy.vprofile "$REPO" "" \
+  /opt/homebrew/bin/python3 harness/tools/volume-profile/vprofile.py run --quiet
 
 unload
 # bootout returns before the job is gone; retry instead of failing with error 5.

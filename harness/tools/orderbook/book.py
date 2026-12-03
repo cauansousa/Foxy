@@ -776,6 +776,14 @@ def serve(args):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from urllib.parse import parse_qs, urlparse
 
+    import importlib.util
+
+    # Perfil de volume: só lê o cache em disco que harness/tools/volume-profile/vprofile.py mantém.
+    vp_file = Path(__file__).resolve().parent.parent / "volume-profile" / "vprofile.py"
+    vp_spec = importlib.util.spec_from_file_location("volume_profile", vp_file)
+    vp = importlib.util.module_from_spec(vp_spec)
+    vp_spec.loader.exec_module(vp)
+
     follower, lock = Follower(DATA), threading.Lock()
     with lock:
         follower.update()
@@ -799,6 +807,9 @@ def serve(args):
             if host not in ("127.0.0.1", "localhost"):
                 return self.reply(403, {"error": "só local"})
             url = urlparse(self.path)
+            if url.path == "/volume":
+                with lock:
+                    return self.reply(200, vp.windows(args.volume_dir))
             if url.path != "/liquidity":
                 return self.reply(404, {"error": "rota desconhecida"})
             q = parse_qs(url.query)
@@ -834,6 +845,7 @@ def main():
     sub.add_parser("summary", help="resume o que foi gravado: tamanho por dia, buracos, cobertura").set_defaults(fn=summary)
     v = sub.add_parser("serve", help="serve o que foi gravado, em JSON, só em 127.0.0.1")
     v.add_argument("--port", type=int, default=8766)
+    v.add_argument("--volume-dir", help="outra pasta do cache do perfil de volume (para testar)")
     v.set_defaults(fn=serve)
     args = p.parse_args()
     if args.data_dir:

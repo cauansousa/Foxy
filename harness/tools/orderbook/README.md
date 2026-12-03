@@ -37,6 +37,8 @@ Sobe `http://127.0.0.1:8766` (só nesta máquina; pedido com outro nome de servi
 - No máximo 500 colunas por pedido; o servidor guarda as 520 mais recentes de cada intervalo.
 - Dado puro: sem regra de zona, sem porcentagem.
 
+`GET /volume` devolve o perfil de volume (hoje e últimos 7 dias); o cache é mantido por `harness/tools/volume-profile/vprofile.py` e o formato está no README de lá.
+
 ## Conferência
 - A cada hora o gravador tira uma foto pequena (1000 níveis por lado, peso 50) e compara com o livro local quando o fluxo passa dela. Grava uma linha `C` com: níveis iguais, níveis que mudaram depois da foto (esperado) e níveis **divergentes**. Divergente tem que ser zero; o `summary` mostra o pior caso do dia.
 - A conferência só alcança os 1000 níveis mais próximos do preço. O resto do trecho completo não tem como ser conferido de graça.
