@@ -79,3 +79,30 @@ Lupa, 03/dez/2026. Só este arquivo foi escrito. Sem fórmula, sem coeficiente, 
 - **Pode já:** `harness/rounds/m6-3-relatorio.md` (seção v1), `harness/rounds/r3/`, os arquivos de `harness/tools/orderbook/` e a mudança do `harness/autostart.sh`.
 - **`web/`:** a liquidez (#39 e #45) pode ir. As marcas (#40) estão nos mesmos arquivos da tela; se for commitar antes do ajuste, não piora nada em relação ao que havia, mas a tarefa segue aberta.
 - Nada de `indicators/`. O screenshot não entra no repositório.
+
+---
+
+## Reconferência de #40 e #45 (03/dez/2026, depois da nova mudança da Viga)
+
+### Vereditos: **#40 Pronta. #45 Pronta** (continua).
+
+**O que eu rodei e vi (fato):** `web` com 252 testes passando, `tsc` limpo, build padrão e `check-dist` aprovados. Li a regra nova das marcas e o trecho do eixo de preço. Vi quatro screenshots reais novos da Viga, em 5min (ficam fora do repo; têm saída do indicador privado). Continuo sem ter mexido na tela eu mesma.
+
+### #40 marcas legíveis: pronta
+- **40.1 fechado.** Regra nova: entre marcas do mesmo lado a menos de uma distância fixa em candles, só a mais nova leva texto; a outra fica com a seta e o texto segue na legenda. Lados opostos não se escondem, e duas marcas no mesmo candle seguem as duas com texto. Há um teste que garante, para qualquer conjunto de marcas, que dois textos do mesmo lado nunca ficam mais perto que essa distância.
+- **Visto no screenshot de 5min:** seis textos, nenhum em cima de outro, todos legíveis. O borrão da ponta direita sumiu.
+- **40.2 fechado:** a Viga achou e corrigiu um erro dela (a legenda só mostrava marcas do candle em formação). Visto no screenshot: com o cursor num candle fechado, a legenda traz o texto da marca daquele candle, inclusive a que no gráfico é só um ponto.
+- Todas as marcas continuam desenhadas (F3). Nada do indicador em `web/`: a regra é genérica e o teste usa indicador falso.
+
+**Detalhes, não seguram:**
+- **40.3 Consequência a saber:** como a confirmação cai no candle seguinte ao da saída (D29), o texto que sobra é quase sempre o da confirmação; o da saída fica só na seta e na legenda. No screenshot, os seis textos são de confirmação. É coerente com a regra, e é a escolha da tarefa.
+- **40.4** O texto fica por cima dos candles vizinhos em alguns pontos, e o mais recente encosta nos rótulos do eixo à direita (a Viga registra). Lê-se. A distância é contada em candles "no zoom usual": com muito zoom para fora os textos voltam a se aproximar.
+- **40.5** Não testado por ninguém: 60min e toque no celular (a legenda depende de cursor ou toque).
+
+### #45 zoom manual do preço com reenquadrar: pronta
+- **Visto nos dois screenshots:** com o eixo de preço arrastado à mão, o gráfico fica como ele deixou e aparece o botão "Reenquadrar" no canto; depois do clique, os candles voltam a ocupar o quadro e o botão some. Era o item que eu tinha marcado como não exercitado (45.3).
+- A camada da liquidez segue fora do ajuste do eixo, e trocar de intervalo também reenquadra.
+- Os detalhes 45.1 e 45.2 continuam como estavam. Seguem sem teste 60min e celular.
+
+### Para commitar
+Os arquivos de `web/` das três tarefas (#39, #40, #45) podem ir, por nome. Os screenshots não entram no repositório.

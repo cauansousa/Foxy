@@ -7,9 +7,13 @@ import { CandleChart } from "./CandleChart";
 import { dailyIsBehind } from "./daily";
 import { retryDelayMs } from "./draw";
 import "./chart.css";
+import { DEFAULT_FLOOR, FLOORS } from "../liquidity";
+import { LiquidityPanel } from "./LiquidityPanel";
+import { marksAt } from "./marks";
 import { OverlayPanel } from "./OverlayPanel";
 import { decimalsOf, formatClock, formatCountdown, formatDateTime, formatPrice, formatUtcDay } from "./time";
 import { useCandleFeed } from "./useCandleFeed";
+import { useLiquidity } from "./useLiquidity";
 import { useOverlay } from "./useOverlay";
 
 const SYMBOL = "BTCUSDT";
@@ -18,6 +22,8 @@ const INTERVALS: { value: Interval; label: string }[] = [
   { value: "1h", label: "60 min" },
 ];
 const DAYS = 3;
+const LIQUIDITY_KEY = "foxy.chart.liquidity";
+const LIQUIDITY_FLOOR_KEY = "foxy.chart.liquidity.floor";
 
 function useNowMs(): number {
   const [now, setNow] = useState(Date.now);
@@ -100,6 +106,21 @@ export default function ChartPage() {
   const days = useCompleteDays(SYMBOL, DAYS, feed.candles[feed.candles.length - 1]?.openTime);
   const now = useNowMs();
   const [hovered, setHovered] = useState<Candle>();
+  const [hoveredPrice, setHoveredPrice] = useState<number>();
+  const [liquidityOn, setLiquidityOn] = useState(() => localStorage.getItem(LIQUIDITY_KEY) !== "0");
+  const [liquidityFloor, setLiquidityFloorValue] = useState(() => {
+    const saved = Number(localStorage.getItem(LIQUIDITY_FLOOR_KEY));
+    return (FLOORS as readonly number[]).includes(saved) ? saved : DEFAULT_FLOOR;
+  });
+  const setLiquidityFloor = (floor: number) => {
+    localStorage.setItem(LIQUIDITY_FLOOR_KEY, String(floor));
+    setLiquidityFloorValue(floor);
+  };
+  const liquidity = useLiquidity(liquidityOn, interval, liquidityFloor);
+  const toggleLiquidity = (on: boolean) => {
+    localStorage.setItem(LIQUIDITY_KEY, on ? "1" : "0");
+    setLiquidityOn(on);
+  };
 
   const decimals = meta.data ? decimalsOf(meta.data.tickSize) : 2;
   const price = (v: string) => formatPrice(v, decimals);
@@ -165,6 +186,7 @@ export default function ChartPage() {
             ) : (
               <span className="chart-forming">em formação · fecha em {formatCountdown(shown.openTime + INTERVAL_MS[interval] - now)}</span>
             )}
+            {marks && marksAt(marks, shown.openTime).length > 0 && <span className="chart-legend-marks">{marksAt(marks, shown.openTime).join(" · ")}</span>}
           </>
         ) : (
           <span className="muted">—</span>
@@ -172,8 +194,14 @@ export default function ChartPage() {
       </div>
 
       <div className="chart-frame">
-        <CandleChart candles={feed.candles} interval={interval} priceDecimals={decimals} lines={lines} marks={marks} onHover={setHovered} />
+        <CandleChart candles={feed.candles} interval={interval} priceDecimals={decimals} lines={lines} marks={marks} liquidity={liquidity.shown}
+          onHover={(candle, price) => {
+            setHovered(candle);
+            setHoveredPrice(price);
+          }} />
       </div>
+
+      <LiquidityPanel on={liquidityOn} onToggle={toggleLiquidity} floor={liquidityFloor} onFloor={setLiquidityFloor} liquidity={liquidity} hovered={hovered} hoveredPrice={hoveredPrice} />
 
       <OverlayPanel overlay={overlay} feedStatus={feed.status} formatPrice={(v) => formatPrice(String(v), decimals)} />
 

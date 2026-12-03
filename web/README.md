@@ -126,6 +126,31 @@ What to know:
   10 min slow: the closed candles are the same in all three.
 - Out of scope here: other symbols or intervals, a candle database, B3 assets.
 
+### Order-book liquidity under the candles (local only)
+
+`harness/tools/orderbook/book.py` records the BTCUSDT spot book on this machine and serves it on
+`127.0.0.1:8766`. The dev server forwards `/liq` to it (`vite.config.ts`), so the chart reads it
+from its own origin and no other port is exposed. The chart paints it as data, with no rule on top:
+
+- walls over time: for each candle, every 10 USDT band that held at least a **floor** in BTC
+  (average over the candle, bids plus asks) gets a thin stroke, coloured by the absolute quantity
+  from the floor up to 4x the floor. A band under the floor is not painted at all, and there is no
+  background, so a wall that stays becomes one continuous thin line and the candles stay sharp.
+  The floor is chosen next to the switch (5, 10, 20 or 50 BTC) and is the same for every column,
+  whatever is loaded.
+- at the right edge, bars for the book as it rests now (bids and asks apart, every band); a bar of
+  full length stands for 2x the floor, written next to the scale.
+- the drawing ends where the data ends: nothing above or below the price range the recorder knows
+  for that candle (a hairline marks each end), and nothing at all for a candle it did not record.
+- the price axis fits the visible candles by default and nothing painted under them stretches it.
+  Dragging or zooming the axis by hand works as usual; a "Reenquadrar" button then appears on the
+  chart and goes back to fitting the candles. Changing the interval does the same.
+
+`src/liquidity/` reads and polls (everything once, then the newest columns every 10 s; a wrong
+answer is refused whole), `src/chart/liquidityPlan.ts` is the geometry and
+`src/chart/liquidityLayer.ts` the canvas. The switch is on the page and remembered in the browser;
+off means nothing is asked. Tests use made-up books only. Recorded data never enters the repository.
+
 ### Overlay: private indicators over the chart (local dev server only)
 
 The chart can draw labelled price lines, marks on candles and a panel of phrases. What computes

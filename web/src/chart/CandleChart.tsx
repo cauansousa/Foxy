@@ -1,29 +1,21 @@
 import { CandlestickSeries, createChart, createSeriesMarkers, LineStyle, type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type SeriesMarker, type Time, type UTCTimestamp } from "lightweight-charts";
-import { useEffect, useRef } from "react";
-import type { Candle, Interval } from "../marketdata";
+import { useEffect, useRef, useState } from "react";
+import { INTERVAL_MS, type Candle, type Interval } from "../marketdata";
 import type { OverlayLine, OverlayMark, OverlaySide } from "../overlay";
 import { draw, type Drawn } from "./draw";
+import { LiquidityLayer, type LiquidityShown } from "./liquidityLayer";
+import { drawMarks, type MarkDrawing } from "./marks";
 import { toChartTime } from "./time";
 
 const UP = "#2ebd85";
 const DOWN = "#ff6b81";
 const NEUTRAL = "#8f9aab";
-const PROVISIONAL = "#e3a93c";
 const SIDE_COLOR: Record<OverlaySide, string> = { up: UP, down: DOWN, none: NEUTRAL };
 
 const NO_LINES: readonly OverlayLine[] = [];
 const NO_MARKS: readonly OverlayMark[] = [];
 
-function toMarker(m: OverlayMark): SeriesMarker<Time> {
-  return {
-    time: toChartTime(m.openTime) as UTCTimestamp,
-    position: m.side === "down" ? "aboveBar" : "belowBar",
-    shape: m.side === "up" ? "arrowUp" : m.side === "down" ? "arrowDown" : "circle",
-    // A mark of the forming candle may still disappear: amber, like the candle itself.
-    color: m.provisional ? PROVISIONAL : SIDE_COLOR[m.side],
-    text: m.provisional ? `${m.label} (provisório)` : m.label,
-  };
-}
+const toMarker = ({ openTime, ...rest }: MarkDrawing): SeriesMarker<Time> => ({ time: toChartTime(openTime) as UTCTimestamp, ...rest });
 
 interface Props {
   candles: readonly Candle[];
@@ -33,11 +25,13 @@ interface Props {
   lines?: readonly OverlayLine[];
   /** Marks on candles. Pass the same array while nothing changed. */
   marks?: readonly OverlayMark[];
-  /** The candle under the pointer, or undefined when the pointer leaves the chart. */
-  onHover(candle: Candle | undefined): void;
+  /** Recorded order book painted under the candles; undefined = none. */
+  liquidity?: LiquidityShown;
+  /** The candle and the price under the pointer, or undefined when the pointer leaves the chart. */
+  onHover(candle: Candle | undefined, price: number | undefined): void;
 }
 
-export function CandleChart({ candles, interval, priceDecimals, lines = NO_LINES, marks = NO_MARKS, onHover }: Props) {
+export function CandleChart({ candles, interval, priceDecimals, lines = NO_LINES, marks = NO_MARKS, liquidity, onHover }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi>();
   const series = useRef<ISeriesApi<"Candlestick">>();
@@ -45,6 +39,9 @@ export function CandleChart({ candles, interval, priceDecimals, lines = NO_LINES
   const drawn = useRef<Drawn>();
   const markers = useRef<ISeriesMarkersPluginApi<Time>>();
   const priceLines = useRef<IPriceLine[]>([]);
+  const liquidityLayer = useRef<LiquidityLayer>();
+  // True after the price axis was dragged or zoomed by hand: it then stops following the candles.
+  const [manualPrice, setManualPrice] = useState(false);
   const hover = useRef(onHover);
   hover.current = onHover;
 
@@ -67,17 +64,33 @@ export function CandleChart({ candles, interval, priceDecimals, lines = NO_LINES
       wickDownColor: DOWN,
     });
     c.subscribeCrosshairMove((param) => {
-      hover.current(typeof param.time === "number" ? byTime.current.get(param.time) : undefined);
+      const candle = typeof param.time === "number" ? byTime.current.get(param.time) : undefined;
+      const price = candle && param.point ? s.coordinateToPrice(param.point.y) : null;
+      hover.current(candle, price ?? undefined);
     });
+    // The library has no event for "auto-scale was switched off", so it is read after every gesture.
+    const el = container.current!;
+    const check = () => setTimeout(() => chart.current && setManualPrice(!chart.current.priceScale("right").options().autoScale), 0);
+    const gestures = ["pointerup", "touchend", "wheel", "dblclick"] as const;
+    for (const g of gestures) el.addEventListener(g, check, { passive: true });
     chart.current = c;
     series.current = s;
     markers.current = createSeriesMarkers(s, []);
+    liquidityLayer.current = new LiquidityLayer();
+    s.attachPrimitive(liquidityLayer.current);
     return () => {
+      for (const g of gestures) el.removeEventListener(g, check);
       c.remove();
-      chart.current = series.current = drawn.current = markers.current = undefined;
+      chart.current = series.current = drawn.current = markers.current = liquidityLayer.current = undefined;
       priceLines.current = [];
     };
   }, []);
+
+  /** Back to the price axis fitted to the visible candles (nothing painted under them counts). */
+  const reframe = () => {
+    chart.current?.priceScale("right").applyOptions({ autoScale: true });
+    setManualPrice(false);
+  };
 
   useEffect(() => {
     series.current?.applyOptions({ priceFormat: { type: "price", precision: priceDecimals, minMove: 10 ** -priceDecimals } });
@@ -92,7 +105,10 @@ export function CandleChart({ candles, interval, priceDecimals, lines = NO_LINES
 
     const result = draw(s, drawn.current, candles, interval);
     drawn.current = { interval, candles };
-    if (result === "new") chart.current?.timeScale().scrollToRealTime();
+    if (result === "new") {
+      chart.current?.timeScale().scrollToRealTime();
+      reframe();
+    }
   }, [candles, interval]);
 
   useEffect(() => {
@@ -105,8 +121,21 @@ export function CandleChart({ candles, interval, priceDecimals, lines = NO_LINES
   }, [lines]);
 
   useEffect(() => {
-    markers.current?.setMarkers(marks.map(toMarker));
-  }, [marks]);
+    markers.current?.setMarkers(drawMarks(marks, INTERVAL_MS[interval]).map(toMarker));
+  }, [marks, interval]);
 
-  return <div className="chart-canvas" ref={container} />;
+  useEffect(() => {
+    liquidityLayer.current?.set(liquidity);
+  }, [liquidity]);
+
+  return (
+    <>
+      <div className="chart-canvas" ref={container} />
+      {manualPrice && (
+        <button type="button" className="btn btn-small chart-reframe" onClick={reframe}>
+          Reenquadrar
+        </button>
+      )}
+    </>
+  );
 }

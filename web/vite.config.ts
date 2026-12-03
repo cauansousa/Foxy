@@ -64,6 +64,10 @@ export default defineConfig({
     fs: { allow: [here, path.resolve(repoRoot, "shared")] },
     // Reached from Cauan's phone through `tailscale serve` (private tailnet only).
     allowedHosts: [".ts.net"],
+    // The order-book recorder's server (harness/tools/orderbook, `book.py serve`) listens only on
+    // this machine. The chart reaches it through this same origin, so no other port is exposed;
+    // that server refuses any Host but its own, hence changeOrigin.
+    proxy: { "/liq": { target: "http://127.0.0.1:8766", changeOrigin: true, rewrite: (p) => p.replace(/^\/liq/, "") } },
   },
   test: {
     environment: "node",
