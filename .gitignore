@@ -44,3 +44,4 @@ __pycache__/
 
 # perfil de volume: cache fora do git
 harness/tools/volume-profile/data/
+harness/tools/derivatives/data/

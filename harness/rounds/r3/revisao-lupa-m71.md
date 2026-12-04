@@ -94,3 +94,34 @@ Não rodei: a tela. **Ninguém viu o leitor real na tela nem o módulo real com 
 **Não li, não libero:** os outros arquivos de `harness/rounds/r4/`.
 
 **Nunca:** `indicators/` (regra, limiares, parâmetros, registro do leitor), dado gravado.
+
+---
+
+## Registro de 04/dez/2026: hash no remoto é o da versão 3, não o da versão 2 que eu revisei
+
+**Conferido (fato):**
+- O commit `54deb9b` contém só `harness/rounds/m7-1-limiares.sha256` e está no remoto (`origin/harness-m1-m4a`).
+- Os dois hashes do arquivo commitado batem com os arquivos privados de agora (limiares e parâmetros). O hash dos parâmetros é o mesmo da versão 2: os parâmetros não mudaram.
+- **Nenhuma frase saiu antes.** A chave do leitor continua desligada no módulo, e o registro do leitor tem só duas linhas, as duas de buraco de ontem; nenhuma linha com bloco.
+- O gravador do livro foi reiniciado depois da correção da ordem fantasma (processo de hoje, posterior ao arquivo). A condição 1 da minha lista está cumprida.
+- `indicators`: 493 testes passam e as 2 falhas esperadas; `tsc` limpo.
+- Contagem de versões: 3, escrita no arquivo de hash com os hashes das duas anteriores.
+
+**O que isso muda na minha revisão:** a #61 que eu aprovei era a versão 2 (curva de 60 min, três blocos). O que está travado agora é outra coisa: curva em três tempos gráficos (#71) e um bloco novo de níveis em sequência (#72). **Essas duas não estão revisadas por mim**; li só o bastante para os achados abaixo.
+
+### Achados
+
+**R1 IMPORTANTE (falha minha na primeira revisão): o hash não cobre o arquivo da regra.** Ele trava limiares e parâmetros. O arquivo que diz como os estados são calculados, quais tempos entram e quais textos saem fica fora. Fato: esse arquivo foi alterado segundos antes do commit do hash, e nada no repositório prova que não será alterado depois. Cenário: muda-se a conta mantendo os limiares, o hash continua batendo, e a "versão 3" passa a ser outra coisa sem contagem nova. Para fechar: acrescentar o hash do arquivo da regra ao arquivo de hash, antes de ligar. Deixo aqui o valor de agora, como testemunha datada (é hash de arquivo privado, não revela nada):
+`7a80e84b33747de42551b9b6825f74820bd76364790de2fa3c8121ec10aaa958  indicators/src/reader.ts`
+
+**R2 BLOQUEIA ligar a versão 3 como está: a frase da curva termina com uma enumeração de "mesma direção".** É a marca de concordância que bloqueei em `harness/rounds/r4/sombra-lupa.md`, com outro nome. O próprio Pavio mediu que dois tempos na mesma direção é o caso comum no período antigo, e os três tempos são montados das mesmas horas. A lista dos estados por tempo gráfico já mostra a concordância; a enumeração no fim a destaca. Tirar esse trecho é mudança de texto, não de limiar; com o R1 resolvido, o hash da regra muda e isso fica registrado.
+
+**R3 ok, a confirmar na revisão da #72:** o bloco de níveis em sequência saiu sem "se", sem parede e sem verbo de movimento, na forma que eu disse aceitar. Ressalva: um dos níveis vem do indicador ainda não conferido no bitcoin (#53).
+
+**R4 DETALHE:** a escolha dos três tempos gráficos é do Pavio; o Cauan não disse quais. Vale constar na pergunta a ele.
+
+### Ordem para ligar, atualizada
+1. Gravador reiniciado: feito.
+2. Hash dos limiares no remoto: feito (versão 3).
+3. Falta: #71 e #72 revisadas, o trecho de "mesma direção" fora (R2) e o hash do arquivo da regra commitado (R1).
+4. Só então a chave.

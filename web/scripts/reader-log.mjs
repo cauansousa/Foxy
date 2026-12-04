@@ -35,6 +35,8 @@ const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const INDICATORS = path.resolve(WEB, "..", "indicators");
 const ENTRY = process.env.READER_LOG_ENTRY ?? path.join(INDICATORS, "src", "web.ts");
 const OUT = process.env.READER_LOG_OUT ?? path.join(INDICATORS, "reader-log");
+/** The private module may also export `shadow`: facts per closed 5-minute candle, kept apart from the reader's log. */
+const SHADOW_OUT = process.env.SHADOW_LOG_OUT ?? path.join(INDICATORS, "shadow-log");
 const PAUSE_FILE = path.join(OUT, "pause.json");
 const STATE_FILE = path.join(OUT, "state.json");
 const ABOUT_FILE = path.join(OUT, "LEIA.txt");
@@ -62,7 +64,8 @@ function sourcesStamp() {
     }
   };
   for (const dir of [path.dirname(ENTRY), path.join(WEB, "src"), path.join(WEB, "build")]) if (existsSync(dir)) walk(dir);
-  return newest;
+  // This file too.
+  return Math.max(newest, statSync(fileURLToPath(import.meta.url)).mtimeMs);
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -120,6 +123,26 @@ if (!DRY) {
 }
 const write = (line) => appendFileSync(file(line.at), JSON.stringify(line) + "\n");
 
+const shadow = module.shadow;
+const shadowOn = shadow?.enabled === true && typeof shadow.row === "function";
+say(`shadow ${shadow ? `${shadow.version}, enabled ${shadow.enabled}` : "not exported"}`);
+if (shadowOn && !DRY) mkdirSync(SHADOW_OUT, { recursive: true });
+const writeShadow = (line) => appendFileSync(path.join(SHADOW_OUT, `${new Date(line.at).toISOString().slice(0, 10)}.jsonl`), JSON.stringify(line) + "\n");
+
+/**
+ * What the module's `shadow.row` answers for the same 5-minute input the reader gets, as it came. This script reads
+ * nothing in it. null = the module has nothing for this candle; an exception is written as a failed candle.
+ */
+function shadowLine(input, openTime, at) {
+  try {
+    const row = shadow.row(input);
+    return row === null || row === undefined ? undefined : { at, version: String(shadow.version), row };
+  } catch (err) {
+    say("shadow row failed:", String(err?.message ?? err).slice(0, 120));
+    return { at, version: String(shadow.version), openTime, failed: true };
+  }
+}
+
 async function finalBook(interval, candles, lastClosed) {
   const deadline = lastClosed.openTime + INTERVAL_MS[interval] + BOOK_WAIT_MS;
   for (;;) {
@@ -169,11 +192,18 @@ async function pass(interval) {
   const at = Date.now();
   const gap = readerGap(interval, step, done[interval], lastClosed.openTime, at);
   const line = record ?? (module.reader?.enabled === true ? { at, interval, openTime: lastClosed.openTime, ...reader, none: view.kind } : undefined);
+  // The shadow rides on the 5-minute pass only, after the same wait for the final book column.
+  const shade = shadowOn && interval === "5m" ? shadowLine({ candles, daily, interval, tickSize, dayCutUtcMs: DAY_CUT_UTC_MS, hourly, ...(book && { book }) }, lastClosed.openTime, at) : undefined;
   if (DRY) {
+    if (shadowOn && interval === "5m") say("shadow:", shade ? JSON.stringify(shade).slice(0, 200) : "null, nothing to write");
     say(interval, new Date(lastClosed.openTime).toISOString(), `view ${view.kind}, candles ${candles.length}, hours ${hourly.length}, days ${daily.length}, book columns ${book?.columns.length ?? "none"}, final column ${has}:`, line ? JSON.stringify(line.blocks ?? line) : "reader off, nothing to write");
   } else {
     if (gap) write(gap);
     if (line) write(line);
+    if (shadowOn && interval === "5m") {
+      if (gap) writeShadow(gap);
+      if (shade) writeShadow(shade);
+    }
     done[interval] = lastClosed.openTime;
     writeFileSync(STATE_FILE, JSON.stringify(done));
   }
