@@ -79,6 +79,142 @@ and screenshot the UI without a backend. It only works under the dev server and 
 production bundles. Setting `VITE_CHAIN_ID=421614` as well (e.g. in `.env.mock.local`) shows the
 testnet variant of the UI.
 
+## Market-data chart (`/grafico`)
+
+A local tool, separate from trading: live BTCUSDT candles from Binance spot (public data, no key),
+5 min and 60 min, with São Paulo time. Open `http://localhost:5173/grafico` under `npm run dev`; no
+wallet, engine or chain is needed. It is **not** part of published builds: `vite build` leaves it
+out unless `VITE_CHART=1` (`VITE_CHART=0` hides it in dev too), and every `npm run build*` ends
+with `scripts/check-dist.mjs`, which fails if `dist/` contains the chart (so a stray `VITE_CHART=1`
+in a host's environment breaks the build, CI included, instead of publishing it). A deliberate
+local build needs `FOXY_ALLOW_CHART_IN_DIST=1` as well. Prices are in USDT, which is not the dollar. Binance's terms have not been
+reviewed for anything beyond local, personal use.
+
+- `src/marketdata/` — the data side, with no imports from the rest of the app.
+  `types.ts` is the single candle format (`source`, `symbol`, `interval`, `openTime` in epoch ms UTC,
+  O/H/L/C/volume as decimal text, `closed`) plus `InstrumentMeta` (tick size). `binance.ts` is the
+  only file that knows Binance's wire format. `feed.ts` keeps a series current: 500 closed candles
+  over REST, the forming candle over the WebSocket, and one REST request to repair the series when
+  the stream reopens or skips a candle. `series.ts` merges and finds holes.
+- `src/chart/` — the page. `draw.ts` decides between updating the last bar and redrawing the whole
+  series (anything but the last candle changed = redraw, so the screen always equals the data).
+  Tick size and daily figures retry by themselves after a failure. The page is a lazy-loaded
+  chunk with `lightweight-charts` 5.3.0 (Apache-2.0); its logo on the chart is the attribution
+  the licence notice asks for.
+
+What to know:
+
+- The price is Binance's, **not** the exchange's index or settlement price, and the page says so.
+- A candle the source does not have stays a hole (an empty slot on the chart). Nothing is
+  interpolated. A forming candle (`closed: false`) changes until it closes; a closed one is final.
+- REST history has no "closed" flag. Binance ends every answer with the candle in progress, so
+  the last row is taken as forming and the rest as closed; the local clock is not consulted.
+- "Atrasado" (stale) appears after 10 s without data. Stream reconnects wait 1 s, 2 s, 4 s … up to
+  30 s; a socket silent for 30 s is replaced. REST is asked only at start, on (re)connect and when
+  the stream reveals a gap, never on a timer, and backs off on failure up to 5 min. After HTTP 429
+  (2 min), 418 or 403 (10 min, doubling on repeat, or the server's `Retry-After` when longer) the
+  adapter stops **every** request to the host, for all feeds on the page, because Binance escalates
+  the ban for an IP that keeps asking. The pause lives in memory: reloading the page forgets it.
+- The feed is written against Binance (stream URL, kline messages, 24h market with a candle in
+  every slot). Consumers only see `Candle` and `FeedSnapshot`, so another source means another
+  feed, not another chart. A source with sessions (B3) needs a calendar for "which candle comes
+  next" before the gap rule applies; that is M4b work.
+- A day starts at 03:00 UTC, midnight in São Paulo (D55). Binance only publishes days cut at
+  00:00 UTC, so the daily figures are put together from its hourly candles
+  (`src/marketdata/days.ts`): one request, 30 whole days, a day with an hour missing is left out.
+  The table shows the last 3. They are
+  asked again when the feed delivers the first candle of a new day (`src/chart/daily.ts`), not on
+  a timer set by the local clock.
+- `src/marketdata/clock.test.ts` runs one session with the local clock right, 10 min fast and
+  10 min slow: the closed candles are the same in all three.
+- Out of scope here: other symbols or intervals, a candle database, B3 assets.
+
+### Order-book liquidity under the candles (local only)
+
+`harness/tools/orderbook/book.py` records the BTCUSDT spot book on this machine and serves it on
+`127.0.0.1:8766`. The dev server forwards `/liq` to it (`vite.config.ts`), so the chart reads it
+from its own origin and no other port is exposed. The chart paints it as data, with no rule on top:
+
+- walls over time: for each candle, every 10 USDT band that held at least a **floor** in BTC on
+  one side (average over the candle) gets a thin stroke: green for resting buy orders (bids), red
+  for resting sell orders (asks), the same colours as the bars at the right, stronger with the
+  absolute quantity from the floor up to 4x the floor. Under the floor nothing is painted, and
+  there is no background, so a wall that stays becomes one continuous thin line and the candles
+  stay sharp. The floor is chosen next to the switch (5, 10, 20 or 50 BTC) and is the same for
+  every column, whatever is loaded.
+- at the right edge, bars for the book as it rests now (bids and asks apart, every band); a bar of
+  full length stands for 2x the floor, written next to the scale.
+- the drawing ends where the data ends: nothing above or below the price range the recorder knows
+  for that candle (a hairline marks each end), and nothing at all for a candle it did not record.
+- the price axis fits the visible candles by default and nothing painted under them stretches it.
+  Dragging or zooming the axis by hand works as usual; a "Reenquadrar" button then appears on the
+  chart and goes back to fitting the candles. Changing the interval does the same.
+
+`src/liquidity/` reads and polls (everything once, then the newest columns every 10 s; a wrong
+answer is refused whole), `src/chart/liquidityPlan.ts` is the geometry and
+`src/chart/liquidityLayer.ts` the canvas. The switch is on the page and remembered in the browser;
+off means nothing is asked. Tests use made-up books only. Recorded data never enters the repository.
+
+### Volume profile (local dev server only)
+
+`src/volume/` reads `GET /liq/volume` (the same local server as the order book, through the same
+dev proxy): traded BTC per 10 USDT band, today since 00:00 UTC and the last 7 UTC days. The chart
+draws one window at a time as grey bars at the left edge, under the candles
+(`src/chart/volumePlan.ts`, `volumeLayer.ts`); the order book keeps the right edge and the colours.
+The scale is absolute: the panel says how many BTC a full bar stands for, and a bar cut at full
+length gets a mark at its tip. Nothing is ranked or highlighted. Tests use invented figures.
+
+### Overlay: private indicators over the chart (local dev server only)
+
+The chart can draw labelled price lines, marks on candles and a panel of phrases. What computes
+them is **not in this repository**: it lives in the untracked `indicators/` folder at the
+repository root and must never be committed, bundled or served outside this machine.
+
+- `src/overlay/contract.ts` is all that `web/` knows: an entry file `indicators/src/web.ts`
+  exporting `marker` and a pure `compute(input)` that answers lines, marks, phrases and notices.
+  Nothing tracked may describe how they are calculated, name their parameters or keep their output.
+- Turn it on with `VITE_INDICATORS=1` in `web/.env.local` and `npm run dev`. Without the folder the
+  page says "Indicador não instalado"; without the flag, "Desligado".
+- `src/overlay/load.ts` finds the file with `import.meta.glob` behind `import.meta.env.DEV`, so a
+  build drops it. `src/overlay/run.ts` refuses a series with a hole ("série incompleta"), relays
+  "aquecendo", and discards anything outside the contract: a forming candle can only carry a
+  provisional mark, and phrases exist only for closed candles.
+- `build/indicatorGuard.ts` (a Vite plugin) makes **any build fail** if a file of `indicators/`
+  enters the module graph, gives the dev server access to that folder only with the flag, and
+  then **refuses to start with `--host`**: the dev server hands out module source over HTTP.
+- `scripts/check-dist.mjs` is the second layer, on the output: the indicators' names, the marker
+  text, the folder path or any `.map` file in `dist/` fails the build. There is no override.
+- The module may also send `levels`: up to 4 prices above and 4 below the last closed candle, already
+  chosen, joined, ordered and measured (distance in % and in average daily ranges). `web/` only lists
+  them as text (`src/chart/LevelsPanel.tsx`); it draws no line for them and decides nothing. The page
+  hands the module the last 30 complete days.
+- A phrase may name a `block`: those are listed apart, one line per block, title and text as sent, in
+  one plain style. The module also receives raw data it may read: the closed 1-hour candles the page
+  already loads (about a month) and the recorded order book, but only columns that are final (candle
+  closed here and the recorder's `closed: true`), never the forming candle or the book "as of now"
+  (`src/overlay/book.ts`). That is what makes a block say the same live and after a reload, and on a
+  short and a long page (tested with the fake overlay, 150 against 500 candles). `web/` holds no
+  block name and no state name.
+- `scripts/reader-log.mjs` is a process meant to stay on: for every closed 5-minute and 1-hour candle
+  it builds the page's input, runs the same `src/overlay/run.ts` and appends the blocks shown to
+  `indicators/reader-log/YYYY-MM-DD.jsonl` (ignored by git), with the module's version and the hash
+  of its thresholds. It holds no rule. It asks the public klines endpoint once per closed 5-minute
+  candle and once per hour, through `build/requestGuard.ts` (weight ceiling, pause kept on disk so a
+  restart respects it); before each request a weight-1 call reads what this IP already spent in
+  the minute. The order book comes from the local server. A candle it did not read is marked as a
+  gap and never filled in; a restart goes on from the last candle read; when a source file changes
+  it ends and launchd starts it again with the new module. The log says what the reader would say,
+  not what anyone saw. `--dry` prints one pass. Started by `harness/autostart.sh`.
+- Tests here use `src/overlay/fake.ts`, a deliberately silly overlay. No test in `web/` may load
+  the private module or store anything it produced. Green CI therefore says nothing about the
+  real indicators or their phrases; those tests live in `indicators/` and run only locally.
+- The page carries no disclaimer copy (single expert user, D3); the day turns at 03:00 UTC, midnight in
+  São Paulo (D55).
+- From the phone: the dev server accepts `*.ts.net` hosts so `tailscale serve` (tailnet only) can
+  reach it. **Never `tailscale funnel`** this port with the flag on: that publishes the module
+  source to the internet under the same host name, and nothing in the code can stop it.
+- Never run `git clean -x` in this repository: it deletes `indicators/`, which has no history.
+
 ## Layout
 
 - `src/lib/units.ts` — bigint parsing/formatting (WAD = 18 decimals, USDC = 6). No float math on amounts.
