@@ -15,7 +15,7 @@ def t_line(ms, kind="delta", lo="900.00", hi="1100.00"):
     return f"T,{ms},{kind},1,999.00,1001.00,{lo},{hi}"
 
 
-class FollowerTest(unittest.TestCase):
+class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
@@ -25,7 +25,7 @@ class FollowerTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def write(self, lines, day="2026-01-01", gz=False):
+    def write(self, lines, day="2099-01-01", gz=False):
         path = self.dir / f"book-{day}.csv{'.gz' if gz else ''}"
         opener = gzip.open if gz else open
         with opener(path, "at") as f:
@@ -39,6 +39,8 @@ class FollowerTest(unittest.TestCase):
     def cols(self, f, interval="5m"):
         return f.aggs[interval].columns(f.state, 0, 1 << 62)
 
+
+class FollowerTest(Base):
     def test_column_is_the_mean_of_the_window_ends(self):
         t = self.t0
         self.write([
@@ -129,11 +131,11 @@ class FollowerTest(unittest.TestCase):
 
     def test_reads_incrementally_and_across_days_including_compressed(self):
         t = self.t0
-        self.write([t_line(t + 10_000, "key"), "A,1010,2,2,2"], day="2026-01-01", gz=True)
+        self.write([t_line(t + 10_000, "key"), "A,1010,2,2,2"], day="2099-01-01", gz=True)
         f = self.follow()
-        self.write([t_line(t + 20_000), "A,1010,4,2,4"], day="2026-01-02")
+        self.write([t_line(t + 20_000), "A,1010,4,2,4"], day="2099-01-02")
         f.update(settle_s=0)
-        self.write([t_line(t + 30_000), "A,1010,6,4,6"], day="2026-01-02")
+        self.write([t_line(t + 30_000), "A,1010,6,4,6"], day="2099-01-02")
         f.update(settle_s=0)
         (c,) = self.cols(f)
         self.assertEqual(c["asks"], [[1010, 4.0]])  # (2 + 4 + 6) / 3, sem contar nada duas vezes
@@ -161,6 +163,105 @@ class FollowerTest(unittest.TestCase):
         self.write([f"H,{fresh + 1},fluxo caiu"])
         f.update(settle_s=0)
         self.assertIsNone(f.liquidity("5m", 0, 1 << 62)["now"])
+
+
+def p_line(ms, bid, ask, kind="delta", lo="99000.00", hi="101000.00"):
+    return f"T,{ms},{kind},1,{bid},{ask},{lo},{hi}"
+
+
+class NearTest(Base):
+    """Totais perto do preço: 0,4% de 100000 são 400, então contam as faixas de 99600 a 100390."""
+
+    def test_totals_follow_the_price_of_each_window_and_skip_windows_that_do_not_fit(self):
+        t = self.t0
+        self.write([
+            p_line(t + 10_000, "99999.00", "100001.00", "key"),
+            "B,99590,100,100,100", "B,99600,2,2,2", "B,99990,1,1,1",  # 99590 fica fora por uma faixa
+            "A,100000,4,4,4", "A,100390,8,8,8", "A,100400,100,100,100",  # 100400 também
+            p_line(t + 20_000, "99989.00", "99991.00"),  # preço desce 10: a janela anda junto
+            "A,99990,5,5,5",
+            p_line(t + 30_000, "99999.00", "100001.00", lo="99700.00"),  # a distância não cabe: fica fora da conta
+        ])
+        (c,) = self.cols(self.follow())
+        # janela 1: compra 2+1, venda 4+8. Janela 2 (99590.04 a 100389.96): compra 100+2+1? Não: 99590 começa
+        # abaixo do limite; compra 2+1, venda 5+4 (100390 termina acima do limite).
+        self.assertEqual(c["near"], {"pct": 0.4, "coverage": round(2 * 10 / 300, 4), "bids": 3.0, "asks": 10.5})
+        self.assertEqual(c["coverage"], round(3 * 10 / 300, 4))
+
+    def test_no_window_fits_gives_null(self):
+        t = self.t0
+        self.write([p_line(t + 10_000, "99999.00", "100001.00", "key", lo="99900.00"), "B,99990,1,1,1"])
+        (c,) = self.cols(self.follow())
+        self.assertIsNone(c["near"])
+
+
+class ClosedColumnTest(Base):
+    """Pedido da Lupa (rodada 4): a coluna de um candle fechado não muda depois. Teste, não confirmação."""
+
+    def first_candle(self):
+        t = self.t0
+        return [
+            p_line(t + 10_000, "99999.00", "100001.00", "key"), "B,99900,2,2,2", "A,100100,4,4,4",
+            p_line(t + 20_000, "99999.00", "100001.00"), "A,100100,6,4,6",
+            f"H,{t + 25_000},fluxo caiu",  # buraco no meio do candle (39.1)
+            p_line(t + 200_000, "99979.00", "99981.00", "key"), "B,99900,3,3,3", "A,100200,1,1,1",
+            p_line(t + M5, "99979.00", "99981.00"), "B,99900,5,3,5",  # janela que termina na virada: é deste candle
+        ]
+
+    def test_column_is_open_until_a_window_of_the_next_candle_arrives(self):
+        self.write(self.first_candle())
+        (c,) = self.cols(self.follow())
+        self.assertFalse(c["closed"])
+
+    def test_closed_column_never_changes(self):
+        t = self.t0
+        self.write(self.first_candle() + [p_line(t + M5 + 10_000, "99979.00", "99981.00")])
+        live = self.follow()
+        frozen = self.cols(live)[0]
+        self.assertTrue(frozen["closed"])
+        self.assertEqual(frozen["t"], t)
+        self.assertEqual(frozen["bids"], [[99900, 3.0]])  # (2 + 2 + 3 + 5) / 4
+        later = [
+            [p_line(t + M5 + 20_000, "99979.00", "99981.00"), "B,99900,0,0,5", "A,100100,9,0,9"],  # mesmas faixas mudam
+            [f"H,{t + M5 + 25_000},fluxo caiu"],
+            [p_line(t + M5 + 60_000, "99500.00", "99502.00", "key", lo="99300.00", hi="100050.00"), "B,99400,7,7,7"],  # outro trecho
+            [p_line(t + 2 * M5 + 10_000, "99500.00", "99502.00", lo="99300.00", hi="100050.00"), "B,99900,1,0,1"],
+            [p_line(t + 3_600_000 + 10_000, "99500.00", "99502.00", "key", lo="99300.00", hi="100050.00"), "A,99600,2,2,2"],
+        ]
+        for i, lines in enumerate(later):
+            self.write(lines, day="2099-01-01" if i < 3 else "2099-01-02")  # inclui a troca de arquivo
+            live.update(settle_s=0)
+            self.assertEqual(self.cols(live)[0], frozen, f"mudou depois do passo {i}")
+            self.assertEqual(self.cols(self.follow())[0], frozen, f"recarregando difere depois do passo {i}")
+        # o mesmo na hora cheia, e com o servidor reiniciado
+        hour = self.cols(live, "1h")[0]
+        self.assertTrue(hour["closed"])
+        self.assertEqual(self.cols(self.follow(), "1h")[0], hour)
+        # todo candle já fechado é igual ao vivo e recarregando
+        closed = [c for c in self.cols(live) if c["closed"]]
+        self.assertEqual(closed, [c for c in self.cols(self.follow()) if c["closed"]])
+        self.assertEqual(len(closed), 3)
+
+    def test_reading_from_the_middle_of_the_recording_drops_the_candle_cut_by_the_file_change(self):
+        # O servidor só lê os dias que cabem nas colunas guardadas. A janela das 00:00:00 fica no arquivo
+        # do dia novo e fecha o candle das 23:55: quem começa a ler ali não pode entregar esse candle pela metade.
+        day = 86_400_000
+        d2 = int(time.time() * 1000) // day * day - day  # 00:00 UTC de ontem
+        name = lambda ms: time.strftime("%Y-%m-%d", time.gmtime(ms / 1000))  # noqa: E731
+        self.write([p_line(d2 - 20_000, "99999.00", "100001.00", "key"), "B,99900,2,2,2",
+                    p_line(d2 - 10_000, "99999.00", "100001.00"), "B,99900,4,2,4"], day=name(d2 - 1))
+        self.write([p_line(d2, "99999.00", "100001.00", "key"), "B,99900,9,9,9",
+                    p_line(d2 + 10_000, "99999.00", "100001.00"), "B,99900,1,1,9",
+                    p_line(d2 + M5 + 10_000, "99999.00", "100001.00")], day=name(d2))
+        whole = self.follow()
+        late = Follower(self.dir)
+        late.day = name(d2)  # como se o dia anterior já não coubesse
+        for agg in late.aggs.values():
+            agg.skip_before = d2
+        late.update(settle_s=0)
+        self.assertEqual([c["t"] for c in self.cols(whole)], [d2 - M5, d2, d2 + M5])
+        self.assertEqual(self.cols(whole)[0]["bids"], [[99900, 5.0]])  # (2 + 4 + 9) / 3
+        self.assertEqual(self.cols(late), self.cols(whole)[1:])
 
 
 if __name__ == "__main__":

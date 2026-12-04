@@ -231,3 +231,20 @@
 .chart-liquidity-scale {
   flex-wrap: wrap;
 }
+.chart-reader {
+  margin: 8px 0 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.chart-reader > div {
+  display: flex;
+  gap: 12px;
+  padding: 2px 0;
+}
+.chart-reader dt {
+  flex: 0 0 9em;
+  color: var(--muted);
+}
+.chart-reader dd {
+  margin: 0;
+}

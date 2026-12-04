@@ -17,6 +17,21 @@ export interface LiquidityColumn {
   /** Average quantity over the candle, per band, inside [from, to]. Bands not listed hold nothing. */
   bids: readonly Band[];
   asks: readonly Band[];
+  /** The server's word that the candle ended and this column will not change any more. */
+  closed: boolean;
+  /** Totals resting near the price, or null when the distance never fitted the known range. */
+  near: LiquidityNear | null;
+}
+
+/** What rested within a fixed distance of the price, each side, averaged over the candle. */
+export interface LiquidityNear {
+  /** The distance, in percent of the price, the same on both sides. */
+  pct: number;
+  /** Fraction of the candle during which that distance fitted inside the known range, 0..1. */
+  coverage: number;
+  /** Base asset. */
+  bids: number;
+  asks: number;
 }
 
 /** The book as of its last recorded window. */

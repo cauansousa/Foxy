@@ -18,6 +18,47 @@ export interface OverlayInput {
   tickSize: string;
   /** Where a day starts, in ms after 00:00 UTC. */
   dayCutUtcMs: number;
+  /**
+   * Optional. Closed 1-hour candles of the same instrument, ascending, about a month back. Refreshed when an
+   * hour ends, so the newest hours may be missing for a moment; the module must not assume they are there.
+   */
+  hourly?: readonly Candle[];
+  /** Optional. The recorded order book over the closed candles of `candles`. Absent when the local recorder is not answering. */
+  book?: OverlayBook;
+}
+
+/** [first price of the band, quantity resting in it, in the base asset]. */
+export type OverlayBookBand = readonly [price: number, qty: number];
+
+/** The order book over one closed candle. Plain recorded data. */
+export interface OverlayBookColumn {
+  /** Open time (epoch ms) of the candle. */
+  openTime: number;
+  /** Fraction of the candle during which the book was followed, 0..1. */
+  coverage: number;
+  /** The book was known between these two prices for the whole candle; outside them there is no data (not "no orders"). */
+  from: number;
+  to: number;
+  /** Average quantity over the candle, per band. Bands not listed held nothing. */
+  bids: readonly OverlayBookBand[];
+  asks: readonly OverlayBookBand[];
+  /**
+   * Optional. What rested within `pct` percent of the price on each side, averaged over the candle, in the base
+   * asset, as the recorder measured it; `coverage` = fraction of the candle during which that distance fitted
+   * inside the known range. Absent when it never fitted.
+   */
+  near?: { pct: number; coverage: number; bids: number; asks: number };
+}
+
+export interface OverlayBook {
+  /** Width of a price band, in the quote asset. */
+  band: number;
+  /**
+   * Ascending, at most the 500 newest, and only columns that are final: the candle is closed in `candles` and the
+   * recorder said the column will not change any more. Never the forming candle, never the book "as of now". The
+   * column of the last closed candle arrives some seconds after it closes; until then it is simply not in the list.
+   */
+  columns: readonly OverlayBookColumn[];
 }
 
 /** Only picks a colour. */
@@ -47,6 +88,11 @@ export interface OverlayPhrase {
   /** Open time (epoch ms) of the closed candle the phrase describes. The screen writes the hour. */
   openTime: number;
   text: string;
+  /**
+   * Optional title of the block the phrase belongs to, shown as is. Phrases with a block are listed apart, one
+   * line per block: of two phrases with the same block only the first is shown.
+   */
+  block?: string;
 }
 
 /** A price above or below the last closed candle, already chosen, joined and measured by the module. */

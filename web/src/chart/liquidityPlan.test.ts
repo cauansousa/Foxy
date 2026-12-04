@@ -8,7 +8,7 @@ const FLOOR = 10;
 // A made-up screen: candle i is centred at x = 100 + 10 i, and price p sits at y = 2000 - p (a 10 USDT band is 10 px tall).
 const xOf = (t: number) => 100 + ((t - T0) / STEP) * 10;
 const yOf = (p: number) => 2000 - p;
-const col = (i: number, bids: [number, number][], from = 995, to = 1045, asks: [number, number][] = []): LiquidityColumn => ({ openTime: T0 + i * STEP, coverage: 1, from, to, bids, asks });
+const col = (i: number, bids: [number, number][], from = 995, to = 1045, asks: [number, number][] = []): LiquidityColumn => ({ openTime: T0 + i * STEP, coverage: 1, from, to, bids, asks, closed: true, near: null });
 const strokes = (plan: ReturnType<typeof planHeat>) => [...plan.bids.flat(), ...plan.asks.flat()];
 
 describe("planHeat", () => {

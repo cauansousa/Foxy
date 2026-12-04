@@ -58,9 +58,11 @@ export class LiquidityPoller {
   }
 
   private url(): string {
-    // From the newest column on (it may still be forming, so it is asked again); 0 = whatever the server has.
+    // From the column before the newest on. The newest may still be forming, and the one before it may have been
+    // read before its candle's last window was recorded: asking for it once more makes a page that stayed open
+    // hold the same closed columns as one loaded later. 0 = whatever the server has.
     const columns = this.data?.columns ?? [];
-    const from = columns.length > 0 ? columns[columns.length - 1]!.openTime : 0;
+    const from = columns.length > 0 ? columns[Math.max(0, columns.length - 2)]!.openTime : 0;
     return `${LIQUIDITY_PATH}?interval=${this.options.interval}&from=${from}`;
   }
 

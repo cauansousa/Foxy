@@ -10,11 +10,14 @@ export interface LiquidityState extends LiquiditySnapshot {
   shown: LiquidityShown | undefined;
 }
 
-/** The recorded book for the interval on screen. While off, nothing is asked of the local server. */
-export function useLiquidity(on: boolean, interval: Interval, floor: number): LiquidityState {
+/**
+ * The recorded book for the interval on screen. `on` = drawn on the chart; `needed` = something else reads it (the
+ * overlay module). While neither, nothing is asked of the local server.
+ */
+export function useLiquidity(on: boolean, interval: Interval, floor: number, needed = false): LiquidityState {
   const [state, setState] = useState<{ key: string; value: LiquiditySnapshot }>({ key: "", value: IDLE });
   useEffect(() => {
-    if (!on) return;
+    if (!on && !needed) return;
     const poller = new LiquidityPoller({ interval, intervalMs: INTERVAL_MS[interval], onUpdate: (value) => setState({ key: interval, value }) });
     // Deferred, like the candle feed, so the development double-mount asks once.
     const timer = setTimeout(() => poller.start(), 0);
@@ -22,10 +25,10 @@ export function useLiquidity(on: boolean, interval: Interval, floor: number): Li
       clearTimeout(timer);
       poller.stop();
     };
-  }, [on, interval]);
+  }, [on || needed, interval]);
 
-  const snapshot = on && state.key === interval ? state.value : IDLE;
+  const snapshot = (on || needed) && state.key === interval ? state.value : IDLE;
   const data = snapshot.data;
-  const shown = useMemo(() => (data && (data.columns.length > 0 || data.now) ? { data, floor } : undefined), [data, floor]);
+  const shown = useMemo(() => (on && data && (data.columns.length > 0 || data.now) ? { data, floor } : undefined), [on, data, floor]);
   return { ...snapshot, shown };
 }

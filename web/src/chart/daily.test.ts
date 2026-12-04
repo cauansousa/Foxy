@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Candle } from "../marketdata";
-import { dailyIsBehind } from "./daily";
+import { dailyIsBehind, hoursAreBehind } from "./daily";
 
 const DAY = 86_400_000;
 const D = Date.UTC(2026, 11, 2); // 00:00 UTC of "today" at the source
@@ -46,5 +46,20 @@ describe("dailyIsBehind", () => {
     expect(dailyIsBehind(days, D + CUT, CUT)).toBe(false);
     expect(dailyIsBehind(days, D + DAY + CUT - 5 * 60_000, CUT)).toBe(false);
     expect(dailyIsBehind(days, D + DAY + CUT, CUT)).toBe(true);
+  });
+});
+
+describe("hoursAreBehind", () => {
+  const HOUR = 3_600_000;
+  const hour = (openTime: number): Candle => ({ ...day(openTime), interval: "1h" });
+  const upTo11 = [hour(D + 10 * HOUR), hour(D + 11 * HOUR)];
+  it("asks when nothing was loaded, and again with the first candle of each new hour", () => {
+    expect(hoursAreBehind(undefined, undefined)).toBe(true);
+    expect(hoursAreBehind([], D)).toBe(true);
+    expect(hoursAreBehind(upTo11, undefined)).toBe(false);
+    expect(hoursAreBehind(upTo11, D + 12 * HOUR)).toBe(false);
+    expect(hoursAreBehind(upTo11, D + 13 * HOUR - 5 * 60_000)).toBe(false);
+    expect(hoursAreBehind(upTo11, D + 13 * HOUR)).toBe(true);
+    expect(hoursAreBehind([...upTo11, hour(D + 12 * HOUR)], D + 13 * HOUR)).toBe(false);
   });
 });

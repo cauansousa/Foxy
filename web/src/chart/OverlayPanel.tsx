@@ -40,7 +40,11 @@ export function OverlayPanel({ overlay, feedStatus, formatPrice }: Props) {
   const view = overlay.view;
   const state = stateText(overlay);
   const shown = view?.kind === "ok" ? view : undefined;
-  const readAt = shown?.phrases[0]?.openTime;
+  // Phrases that name a block are the reader: one line per block, title and text exactly as the module sent
+  // them, all in the same plain style whatever they say.
+  const blocks = shown?.phrases.filter((p) => p.block !== undefined) ?? [];
+  const plain = shown?.phrases.filter((p) => p.block === undefined) ?? [];
+  const readAt = plain[0]?.openTime;
 
   return (
     <section className="panel chart-overlay">
@@ -55,13 +59,25 @@ export function OverlayPanel({ overlay, feedStatus, formatPrice }: Props) {
           Atrasado: leitura do último candle fechado.
         </p>
       )}
+      {shown && blocks.length > 0 && (
+        <dl className="chart-reader">
+          {blocks.map((p) => (
+            <div key={p.block}>
+              <dt>{p.block}</dt>
+              <dd>
+                <span className="muted num">{formatDateTime(p.openTime)}</span> {p.text}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {shown && (
         <div className="chart-overlay-body">
           <div>
             <h3>Leitura{readAt !== undefined && ` do candle fechado das ${formatClock(readAt)}`}</h3>
-            {shown.phrases.length > 0 ? (
+            {plain.length > 0 ? (
               <ul>
-                {shown.phrases.map((p, i) => (
+                {plain.map((p, i) => (
                   <li key={i}>
                     <span className="muted num">{formatDateTime(p.openTime)}</span> {p.text}
                   </li>

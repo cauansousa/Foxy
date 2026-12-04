@@ -205,3 +205,10 @@ export async function fetchCompleteDays(symbol: string, days: number, dayCutUtcM
   const hourly = await fetchKlines({ symbol, interval: "1h", limit }, fetchImpl, now);
   return daysFromHours(hourly, dayCutUtcMs).slice(-days);
 }
+
+/** The last closed 1-hour candles, oldest first; at most `hours` of them. One HTTP request. */
+export async function fetchClosedHours(symbol: string, hours: number, fetchImpl: FetchLike = fetch, now: () => number = Date.now): Promise<Candle[]> {
+  if (hours + 1 > MAX_KLINES) throw new Error(`at most ${MAX_KLINES - 1} hours in one request`);
+  const hourly = await fetchKlines({ symbol, interval: "1h", limit: hours + 1 }, fetchImpl, now);
+  return hourly.filter((c) => c.closed).slice(-hours);
+}

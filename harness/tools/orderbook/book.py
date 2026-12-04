@@ -289,6 +289,38 @@ class Book:
         return max(self.side["B"], default=0), min(self.side["A"], default=0)
 
 
+def check_compare(book, chk, touched):
+    """Compara o livro local com a foto de conferência, depois de o fluxo passar dela.
+
+    Devolve (iguais, mudaram depois, errados, fantasmas). Errado = nível da foto com outra quantidade
+    no livro local; fantasma = nível que o livro local tem, dentro do alcance de preço da foto, e a
+    foto não traz. Nos dois casos nenhum evento posterior mexeu no nível, então a foto é a verdade:
+    o livro local é consertado na hora, sem pedido novo.
+    """
+    same = later = 0
+    seen, fix = set(), []
+    for s, price, q in chk["levels"]:
+        seen.add((s, price))
+        if book.side[s].get(price, 0) == q:
+            same += 1
+        elif (s, price) in chk["later"]:
+            later += 1
+        else:
+            fix.append((s, price, q))
+    wrong = len(fix)
+    bids = [p for s, p, _ in chk["levels"] if s == "B"]
+    asks = [p for s, p, _ in chk["levels"] if s == "A"]
+    for s, inside in (("B", bids and (lambda p: p >= min(bids))), ("A", asks and (lambda p: p <= max(asks)))):
+        if not inside:
+            continue
+        for price in book.side[s]:
+            if inside(price) and (s, price) not in seen and (s, price) not in chk["later"]:
+                fix.append((s, price, 0))
+    for s, price, q in fix:
+        touched.add(book._set(s, price, q))
+    return same, later, wrong, len(fix) - wrong
+
+
 class Writer:
     def __init__(self):
         DATA.mkdir(parents=True, exist_ok=True)
@@ -326,14 +358,15 @@ def record(args):
     stats = {}  # (lado, faixa) -> [min, max] na janela
     touched = set()
     last_written = {}  # (lado, faixa) -> quantidade no fim da última janela gravada
+    seen_range = None  # (primeira, última) faixa do trecho completo na última janela gravada
 
     def say(text):
         if not args.quiet:
             print(datetime.now().strftime("%H:%M:%S"), text, flush=True)
 
     def hole(reason):
-        nonlocal synced, hole_open, need_key, chk
-        chk = None
+        nonlocal synced, hole_open, need_key, chk, seen_range
+        chk, seen_range = None, None
         if not hole_open:
             out.line(f"H,{now_ms()},{reason}")
             out.flush()
@@ -395,21 +428,16 @@ def record(args):
         chk = {"id": snap["lastUpdateId"], "levels": levels, "later": set()}
 
     def check_finish():
-        """Nível igual; nível que mudou depois da foto (esperado); nível divergente (erro do livro local)."""
+        """Nível igual; nível que mudou depois da foto (esperado); nível divergente (erro do livro local, consertado)."""
         nonlocal chk
-        same = later = 0
-        for s, price, q in chk["levels"]:
-            if book.side[s].get(price, 0) == q:
-                same += 1
-            elif (s, price) in chk["later"]:
-                later += 1
-        n = len(chk["levels"])
-        out.line(f"C,{now_ms()},{same},{later},{n - same - later},{n}")
-        say(f"conferência: {n} níveis, {same} iguais, {later} mudaram depois da foto, {n - same - later} divergentes")
+        same, later, wrong, ghosts = check_compare(book, chk, touched)
+        n = len(chk["levels"]) + ghosts
+        out.line(f"C,{now_ms()},{same},{later},{wrong + ghosts},{n},{ghosts}")
+        say(f"conferência: {n} níveis, {same} iguais, {later} mudaram depois da foto, {wrong} errados e {ghosts} fantasmas (consertados)")
         chk = None
 
     def close_window(ts_ms):
-        nonlocal windows_since_key, need_key
+        nonlocal windows_since_key, need_key, seen_range
         bid, ask = book.best()
         new_day = out.day != datetime.now(timezone.utc).strftime("%Y-%m-%d")  # cada arquivo começa com uma janela completa
         key = need_key or windows_since_key >= KEY_EVERY or new_day
@@ -424,7 +452,10 @@ def record(args):
                 last_written.pop((s, band), None)
                 continue
             q = book.bands[s][band]
-            prev = last_written.get((s, band), q if need_key else 0)  # livro recém-montado: não há "antes"
+            # Sem valor anterior gravado: era zero se a faixa já estava no trecho completo; se ela só
+            # passou a ser vista agora (livro recém-montado ou foto de renovação), não há "antes".
+            known = seen_range and seen_range[0] <= band <= seen_range[1]
+            prev = last_written.get((s, band), 0 if known else q)
             mn, mx = stats.get((s, band), (q, q))
             mn, mx = min(mn, q, prev), max(mx, q, prev)
             if not key and q == prev == mn == mx:
@@ -439,6 +470,7 @@ def record(args):
             out.line(r)
         out.flush()
         windows_since_key, need_key = (0, False) if key else (windows_since_key + 1, False)
+        seen_range = (lo_band, hi_band)
         stats.clear()
         touched.clear()
 
@@ -553,7 +585,7 @@ def summary(_args):
     total = 0
     for path in files:
         t, snaps, reasons, bands, cover, n_key = [], 0, collections.Counter(), 0, [], 0
-        hole_at, holes, checks = None, [], []
+        hole_at, holes, checks, ghosts = None, [], [], 0
         with open_day(path) as f:
             for line in f:
                 p = line.rstrip("\n").split(",")
@@ -575,6 +607,7 @@ def summary(_args):
                     snaps += 1
                 elif p[0] == "C":
                     checks.append(int(p[4]))
+                    ghosts += int(p[6]) if len(p) > 6 else 0
                 elif p[0] == "H":
                     reasons[p[2]] += 1
                     if hole_at is None:
@@ -597,7 +630,7 @@ def summary(_args):
         else:
             print("  buracos: nenhum")
         if checks:
-            print(f"  conferências contra a Binance: {len(checks)}; com nível divergente: {sum(1 for c in checks if c)} (pior caso: {max(checks)} níveis de 2000)")
+            print(f"  conferências contra a Binance: {len(checks)}; com nível divergente: {sum(1 for c in checks if c)} (pior caso: {max(checks)} níveis; fantasmas: {ghosts})")
         if reasons:
             print("  motivos registrados: " + "; ".join(f"{k} ({v})" for k, v in reasons.items()))
     print(f"\ntotal em disco: {total / 1e6:.2f} MB em {len(files)} arquivo(s)")
@@ -607,6 +640,30 @@ def summary(_args):
 INTERVALS = {"5m": 300_000, "1h": 3_600_000}
 KEEP_COLUMNS = 520  # colunas guardadas por intervalo (o gráfico pede até 500)
 NOW_MAX_AGE_S = 30
+# Totais perto do preço: quantidade parada até NEAR_PCT % de cada lado do preço do momento.
+# O gravador renova a foto quando o preço chega a 0,5% da borda do trecho completo (EDGE_REFRESH),
+# então 0,4% é a maior distância redonda que cabe por construção. Janela em que não couber fica fora.
+NEAR_PCT = 0.4
+
+
+def near_totals(state, bid, ask, lo, hi):
+    """(compra, venda) em 1e-8 BTC até NEAR_PCT % do preço médio; None se a distância não cabe no trecho completo.
+
+    Preços em centavos. Conta a faixa inteira: de compra, as que começam em ou acima do limite de
+    baixo; de venda, as que terminam em ou abaixo do limite de cima.
+    """
+    if not bid or not ask:
+        return None
+    mid = (bid + ask) / 2
+    low, high = mid * (1 - NEAR_PCT / 100), mid * (1 + NEAR_PCT / 100)
+    if low < lo or high > hi:
+        return None
+    step = BAND * 100
+    first, last = -int(-low // step) * BAND, int(high // step) * BAND - BAND
+    here = int(mid // step) * BAND
+    bids = sum(state.get(("B", b), 0) for b in range(first, here + BAND, BAND))
+    asks = sum(state.get(("A", b), 0) for b in range(here, last + BAND, BAND))
+    return bids, asks
 
 
 class Agg:
@@ -619,8 +676,10 @@ class Agg:
         self.n = 0
         self.acc, self.since = {}, {}
         self.lo = self.hi = None
+        self.near = [0, 0, 0]  # janelas em que a distância coube, soma de compra, soma de venda
+        self.skip_before = 0  # candle que começou antes do primeiro arquivo lido viria pela metade: não entra
 
-    def _column(self, state):
+    def _column(self, state, closed):
         out = {"B": [], "A": []}
         lo, hi = self.lo, self.hi
         for cell in set(self.acc) | set(state):
@@ -630,8 +689,12 @@ class Agg:
             total = self.acc.get(cell, 0) + state.get(cell, 0) * (self.n - self.since.get(cell, 0))
             if total > 0:
                 out[cell[0]].append([band, round(total / self.n / 1e8, 5)])
+        k, nb, na = self.near
         return {
             "t": self.t,
+            "closed": closed,
+            "near": {"pct": NEAR_PCT, "coverage": round(min(1.0, k * WINDOW_S * 1000 / self.interval), 4),
+                     "bids": round(nb / k / 1e8, 5), "asks": round(na / k / 1e8, 5)} if k else None,
             "lo": lo / 100,
             "hi": hi / 100,
             "coverage": round(min(1.0, self.n * WINDOW_S * 1000 / self.interval), 4),
@@ -640,11 +703,12 @@ class Agg:
         }
 
     def _close(self, state):
-        if self.t is not None and self.n:
-            self.done[self.t] = self._column(state)
+        if self.t is not None and self.n and self.t >= self.skip_before:
+            self.done[self.t] = self._column(state, True)
             while len(self.done) > KEEP_COLUMNS:
                 self.done.popitem(last=False)
         self.n, self.acc, self.since, self.lo, self.hi = 0, {}, {}, None, None
+        self.near = [0, 0, 0]
 
     def before_window(self, ts_ms, state, changed):
         """Chamado antes de `state` receber as mudanças da janela. changed = células que vão mudar."""
@@ -658,15 +722,17 @@ class Agg:
                 self.acc[cell] = self.acc.get(cell, 0) + old * (self.n - self.since.get(cell, 0))
             self.since[cell] = self.n
 
-    def after_window(self, lo, hi):
+    def after_window(self, lo, hi, near):
         self.n += 1
+        if near:
+            self.near = [self.near[0] + 1, self.near[1] + near[0], self.near[2] + near[1]]
         self.lo = lo if self.lo is None else max(self.lo, lo)
         self.hi = hi if self.hi is None else min(self.hi, hi)
 
     def columns(self, state, t_from, t_to):
         cols = [c for t, c in self.done.items() if t_from <= t <= t_to]
-        if self.t is not None and self.n and t_from <= self.t <= t_to:
-            cols.append(self._column(state))
+        if self.t is not None and self.n and self.t >= self.skip_before and t_from <= self.t <= t_to:
+            cols.append(self._column(state, False))
         return cols[-500:]
 
 
@@ -725,8 +791,9 @@ class Follower:
                 self.state[cell] = q
             else:
                 self.state.pop(cell, None)
+        near = near_totals(self.state, units(p[4], 2), units(p[5], 2), lo, hi)
         for agg in self.aggs.values():
-            agg.after_window(lo, hi)
+            agg.after_window(lo, hi, near)
         self.valid, self.last = True, (ts, lo, hi)
 
     def update(self, settle_s=0.5):
@@ -737,6 +804,12 @@ class Follower:
             # só o que cabe nas colunas guardadas: 500 candles de 1 h são uns 21 dias
             first = datetime.fromtimestamp(time.time() - KEEP_COLUMNS * 3600, timezone.utc).strftime("%Y-%m-%d")
             self.day = next((d for d in days if d >= first), days[-1])
+            if self.day != days[0]:
+                # A leitura começa no meio da gravação: a janela das 00:00:00 fecha um candle do dia
+                # anterior, que aqui sairia com uma janela só e diferente de quem leu o dia inteiro.
+                start = int(datetime.strptime(self.day, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp() * 1000)
+                for agg in self.aggs.values():
+                    agg.skip_before = start
         while True:
             for line in self._read_new(self.day):
                 p = line.split(",")

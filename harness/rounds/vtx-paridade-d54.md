@@ -20,6 +20,16 @@ Pavio, 03/12/2026. Relatório completo, com números, fora do git: `indicators/p
 ## O que continua aberto
 - **Uma dúvida de arredondamento:** índice e dólar deste dia não separam as duas regras candidatas. O bitcoin pode separar, com o mesmo trecho de candles que falta.
 - **Falta do Cauan:** os candles de 60 minutos do bitcoin da noite de 02/12 (pedido no painel). Com eles o dia de referência fecha ao número e, com sorte, a dúvida de arredondamento também.
-- **Prévia do dia seguinte (achado 53.3 da Lupa):** o indicador do Cauan tem uma prévia que aparece no fim da tarde, e ela está ligada no gráfico dele. Não foi portada para a Foxy (já constava no M2a) e não sei como ela se comporta no bitcoin, que continua negociando à noite. Fato lido do código do indicador: a prévia tem rótulos próprios, diferentes dos níveis do dia. Não conferido: se os níveis do dia continuam na tela junto com ela até a meia-noite. Print pedido ao Cauan (painel).
-- **A #53 fica aberta** até os candles e esse print chegarem (53.2).
+- **Prévia do dia seguinte (achado 53.3 da Lupa):** o indicador do Cauan tem uma prévia que aparece no fim da tarde, e ela está ligada no gráfico dele. Não foi portada para a Foxy (já constava no M2a) e não sei como ela se comporta no bitcoin, que continua negociando à noite. Fato lido do código do indicador: a prévia tem rótulos próprios, diferentes dos níveis do dia. Não conferido: se os níveis do dia continuam na tela junto com ela até a meia-noite. O print pedido ao Cauan foi recusado (04/12): esse ponto fica só com a leitura do código, sem conferência em tela.
+- **A #53 fica aberta** até os candles de 60 minutos chegarem (53.2).
 - Cobertura: um dia, três ativos (mais um dia de índice e dólar no M2a).
+
+## Fechamento (04/12/2026), com o que há
+- Índice e dólar: **iguais**.
+- Bitcoin da B3: **compatível, virada inferida.** A estrutura dos níveis é a mesma; a hora em que o indicador vira o dia (meia-noite de Brasília) foi deduzida de duas evidências dos prints, não conferida ao número. A decisão D55 (virada do dia na Foxy) se apoia nessa dedução.
+- **Riscos abertos conhecidos:**
+  1. O dia de referência do bitcoin não foi conferido ao número. Fecha com os candles de 60 minutos da noite de 02/12, que o Cauan aprovou mandar e ainda não chegaram. Se eles contrariarem a dedução, a D55 precisa ser revista.
+  2. A dúvida de arredondamento continua sem decisão; o mesmo arquivo pode resolver.
+  3. Prévia do dia seguinte (53.3): o indicador do Cauan tem uma prévia que liga no fim da tarde e está ativa no gráfico dele. Só foi lida no código do indicador, com confiança média; o print para conferir foi recusado. No bitcoin, que negocia à noite, o Profit mostra algo que a Foxy não tem. Não muda os níveis do dia.
+  4. Cobertura: um dia no bitcoin.
+- Se os candles chegarem, a tarefa reabre.

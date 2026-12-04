@@ -10,14 +10,14 @@ const T0 = Date.UTC(2026, 11, 2, 12, 0, 0);
 /** A made-up book: nothing here comes from a recording. */
 const rawColumn = (i: number, extra: object = {}) => ({ t: T0 + i * STEP, lo: 995, hi: 1045, coverage: 1, bids: [[1000, 2], [1010, 4]], asks: [[1020, 1], [1030, 3]], ...extra });
 const answer = (columns: object[], now: object | null = { t: T0 + 90_000, lo: 995, hi: 1045, bids: [[1010, 5]], asks: [[1020, 6]] }) => ({ band: 10, unit: "BTC", columns, now });
-const column = (bids: [number, number][], asks: [number, number][] = [], from = 0, to = 10_000): LiquidityColumn => ({ openTime: T0, coverage: 1, from, to, bids, asks });
+const column = (bids: [number, number][], asks: [number, number][] = [], from = 0, to = 10_000): LiquidityColumn => ({ openTime: T0, coverage: 1, from, to, bids, asks, closed: true, near: null });
 
 describe("parseLiquidity", () => {
   it("reads columns and the present book", () => {
     const data = parseLiquidity(answer([rawColumn(1, { coverage: 0.4 }), rawColumn(0)]), STEP);
     expect(data.band).toBe(10);
     expect(data.columns.map((c) => c.openTime)).toEqual([T0, T0 + STEP]); // sorted
-    expect(data.columns[1]).toEqual({ openTime: T0 + STEP, coverage: 0.4, from: 995, to: 1045, bids: [[1000, 2], [1010, 4]], asks: [[1020, 1], [1030, 3]] });
+    expect(data.columns[1]).toEqual({ openTime: T0 + STEP, coverage: 0.4, from: 995, to: 1045, bids: [[1000, 2], [1010, 4]], asks: [[1020, 1], [1030, 3]], closed: false, near: null });
     expect(data.now).toEqual({ t: T0 + 90_000, from: 995, to: 1045, bids: [[1010, 5]], asks: [[1020, 6]] });
   });
 
@@ -113,6 +113,20 @@ describe("heat scale", () => {
   });
 });
 
+describe("closed and near, per column", () => {
+  it("reads the server's word that a column is final and the totals near the price", () => {
+    const data = parseLiquidity(answer([rawColumn(0, { closed: true, near: { pct: 0.4, coverage: 1, bids: 12.5, asks: 7 } }), rawColumn(1, { closed: false, near: null }), rawColumn(2)]), STEP);
+    expect(data.columns.map((c) => c.closed)).toEqual([true, false, false]);
+    expect(data.columns[0]?.near).toEqual({ pct: 0.4, coverage: 1, bids: 12.5, asks: 7 });
+    expect(data.columns[1]?.near).toBeNull();
+    expect(data.columns[2]?.near).toBeNull();
+  });
+  it("refuses malformed near totals", () => {
+    expect(() => parseLiquidity(answer([rawColumn(0, { near: { pct: 0.4, coverage: 2, bids: 1, asks: 1 } })]), STEP)).toThrow();
+    expect(() => parseLiquidity(answer([rawColumn(0, { near: { pct: 0.4, coverage: 1, bids: "1", asks: 1 } })]), STEP)).toThrow();
+  });
+});
+
 describe("LiquidityPoller", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
@@ -130,7 +144,7 @@ describe("LiquidityPoller", () => {
     return { poller, urls, snapshots, reply: (f: () => unknown) => (next = f), last: () => snapshots[snapshots.length - 1]! };
   }
 
-  it("asks for everything once, then only from the newest column on, every 10 s", async () => {
+  it("asks for everything once, then only from the column before the newest on, every 10 s", async () => {
     const h = harness();
     h.poller.start();
     expect(h.snapshots).toEqual([{ status: "loading", data: null }]);
@@ -138,10 +152,11 @@ describe("LiquidityPoller", () => {
     expect(h.urls).toEqual(["/liq/liquidity?interval=5m&from=0"]);
     expect(h.last().data!.columns).toHaveLength(2);
 
-    h.reply(() => answer([rawColumn(1, { coverage: 0.5 }), rawColumn(2, { coverage: 0.1 })]));
+    // The column before the newest is asked again: it may have been read before its candle's last window.
+    h.reply(() => answer([rawColumn(0, { coverage: 0.9 }), rawColumn(1, { coverage: 0.5 }), rawColumn(2, { coverage: 0.1 })]));
     await vi.advanceTimersByTimeAsync(POLL_MS);
-    expect(h.urls[1]).toBe(`/liq/liquidity?interval=5m&from=${T0 + STEP}`);
-    expect(h.last().data!.columns.map((c) => c.coverage)).toEqual([1, 0.5, 0.1]); // forming column replaced
+    expect(h.urls[1]).toBe(`/liq/liquidity?interval=5m&from=${T0}`);
+    expect(h.last().data!.columns.map((c) => c.coverage)).toEqual([0.9, 0.5, 0.1]); // both replaced by what the server says now
     await vi.advanceTimersByTimeAsync(POLL_MS - 1);
     expect(h.urls).toHaveLength(2);
     h.poller.stop();

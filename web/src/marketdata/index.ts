@@ -1,5 +1,5 @@
 export { CandleFeed, STALE_AFTER_MS } from "./feed";
-export { fetchCompleteDays, fetchInstrumentMeta, SOURCE } from "./binance";
+export { fetchClosedHours, fetchCompleteDays, fetchInstrumentMeta, SOURCE } from "./binance";
 export { daysFromHours } from "./days";
 export { missingOpenTimes } from "./series";
 export { INTERVAL_MS } from "./types";

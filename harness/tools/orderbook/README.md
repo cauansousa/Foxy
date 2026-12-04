@@ -33,6 +33,9 @@ Sobe `http://127.0.0.1:8766` (só nesta máquina; pedido com outro nome de servi
 - `q` de uma coluna = média da quantidade no fim de cada janela de 10 s gravada dentro do candle. Em `now`, a quantidade no fim da última janela.
 - `lo`/`hi` = trecho completo durante a coluna inteira; só vêm faixas dentro dele.
 - `coverage` = fração do candle coberta por janelas. Candle sem janela não vem. O candle em formação vem por último.
+- `closed` = `true` quando já chegou uma janela do candle seguinte. Coluna com `closed: true` não muda mais, nem ao vivo nem com o servidor reiniciado (teste `ClosedColumnTest`). Antes disso a coluna ainda pode ganhar janelas.
+- `near` = totais perto do preço: `{pct, coverage, bids, asks}`. Em cada janela soma-se o que está parado até `pct` % (hoje 0,4) de cada lado do preço médio daquela janela, em faixas inteiras; `bids` e `asks` são a média dessas somas no candle, em BTC. `coverage` = fração do candle em que a distância coube no trecho completo. `near` é `null` se não coube em nenhuma janela.
+- Por que 0,4%: o gravador só renova a foto quando o preço chega a 0,5% da borda do trecho completo, então acima disso não há garantia. Medido em 02 e 03/dez: 0,5% coube em todas as 6.978 janelas, 0,75% faltou em 43 e 1% em 154. Não é garantia absoluta: se a renovação for recusada pelo orçamento, a janela fica fora e o `coverage` do `near` cai.
 - `now` é `null` se a última janela tem mais de 30 s ou o livro está em buraco.
 - No máximo 500 colunas por pedido; o servidor guarda as 520 mais recentes de cada intervalo.
 - Dado puro: sem regra de zona, sem porcentagem.
@@ -40,7 +43,9 @@ Sobe `http://127.0.0.1:8766` (só nesta máquina; pedido com outro nome de servi
 `GET /volume` devolve o perfil de volume (hoje e últimos 7 dias); o cache é mantido por `harness/tools/volume-profile/vprofile.py` e o formato está no README de lá.
 
 ## Conferência
-- A cada hora o gravador tira uma foto pequena (1000 níveis por lado, peso 50) e compara com o livro local quando o fluxo passa dela. Grava uma linha `C` com: níveis iguais, níveis que mudaram depois da foto (esperado) e níveis **divergentes**. Divergente tem que ser zero; o `summary` mostra o pior caso do dia.
+- A cada hora o gravador tira uma foto pequena (1000 níveis por lado, peso 50) e compara com o livro local quando o fluxo passa dela. Grava uma linha `C` com: níveis iguais, níveis que mudaram depois da foto (esperado), níveis **divergentes**, total e, dos divergentes, quantos são **fantasmas**.
+- Divergente = nível da foto com outra quantidade no livro local, ou fantasma: nível que o livro local tem dentro do alcance de preço da foto e a foto não traz. Só conta se nenhum evento posterior mexeu no nível. Tem que ser zero; o `summary` mostra o pior caso do dia.
+- Divergente é consertado na hora pela própria foto, sem pedido novo. O que foi gravado antes do conserto fica como estava: uma linha `C` com divergente marca que a hora anterior é suspeita naquelas faixas.
 - A conferência só alcança os 1000 níveis mais próximos do preço. O resto do trecho completo não tem como ser conferido de graça.
 - Testes offline, sem rede: `cd harness/tools/orderbook && python3 -m unittest`
 - Para testar ao vivo sem misturar com a gravação contínua: `python3 harness/tools/orderbook/book.py --data-dir <outra pasta> record --minutes 2 --check`

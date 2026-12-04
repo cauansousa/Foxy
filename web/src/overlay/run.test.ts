@@ -3,6 +3,9 @@ import type { Candle } from "../marketdata";
 import type { OverlayModule, OverlayOutput } from "./contract";
 import { fakeOverlay } from "./fake";
 import { loadOverlay } from "./load";
+import { closedBook } from "./book";
+import type { RecordedColumn } from "./book";
+import { readerGap, readerRecord } from "./record";
 import { drawKey, runOverlay } from "./run";
 
 const STEP = 300_000;
@@ -24,7 +27,7 @@ describe("runOverlay", () => {
     expect(view.lines).toEqual([{ price: 104, label: "último fechamento", from: T0, to: null, side: "none" }]);
     expect(view.marks).toHaveLength(5); // candle 0 did not move; 4 closed + the forming one
     expect(view.marks.filter((m) => m.provisional)).toEqual([{ openTime: T0 + 5 * STEP, side: "none", label: "fake?", provisional: true }]);
-    expect(view.phrases).toEqual([{ openTime: T0 + 4 * STEP, text: "Fechou em 104." }]);
+    expect(view.phrases.filter((p) => p.block === undefined)).toEqual([{ openTime: T0 + 4 * STEP, text: "Fechou em 104." }]);
     expect(view.notices).toEqual(["fake: aviso do módulo"]);
   });
 
@@ -174,5 +177,133 @@ describe("levels", () => {
     const bare: OverlayModule = { marker: "x", compute: (input) => ({ ...fakeOverlay.compute(input), levels: undefined }) };
     const none = runOverlay(bare, { ...base, candles: series(5) });
     expect(none.kind === "ok" && none.levels).toBeUndefined();
+  });
+});
+
+describe("blocks of the reader", () => {
+  // Invented book: one band each side, quantities that differ per candle.
+  const column = (i: number, extra: Partial<RecordedColumn> = {}): RecordedColumn => ({ openTime: T0 + i * STEP, coverage: 1, from: 90, to: 110, bids: [[90, i + 1]], asks: [[100, 2 * i + 1]], closed: true, near: { pct: 0.4, coverage: 1, bids: i, asks: 2 * i }, ...extra });
+  /** n columns; the newest is the one the recorder has not called final yet. */
+  const recorded = (n: number, finalUpTo = n) => ({ band: 10, columns: Array.from({ length: n }, (_, i) => column(i, { closed: i < finalUpTo })) });
+  const blocksOf = (view: ReturnType<typeof runOverlay>) => {
+    if (view.kind !== "ok") throw new Error(view.kind);
+    return view.phrases.filter((p) => p.block !== undefined);
+  };
+
+  it("a series cut at 150 candles and at 500 gives the same blocks for the last closed candle", () => {
+    const long = series(500);
+    const book = recorded(501); // the recorder also has a column for the forming candle
+    const short = long.slice(-151);
+    const hourly = Array.from({ length: 200 }, (_, i) => ({ ...candle(0), interval: "1h" as const, openTime: T0 + 500 * STEP - (200 - i) * 3_600_000 }));
+    const a = blocksOf(runOverlay(fakeOverlay, { ...base, candles: long, hourly, book: closedBook(book, long) }));
+    const b = blocksOf(runOverlay(fakeOverlay, { ...base, candles: short, hourly, book: closedBook(book, short) }));
+    expect(a).toEqual(b);
+    expect(a.map((p) => p.block)).toEqual(["fake fechamentos", "fake livro", "fake horas"]);
+    expect(a.every((p) => p.openTime === T0 + 499 * STEP)).toBe(true);
+    expect(a[1]?.text).toMatch(/^compra \d+ venda \d+$/);
+  });
+
+  it("never hands over the column of the forming candle, nor of a candle that is not in the series", () => {
+    const candles = series(20);
+    const book = closedBook({ band: 10, columns: [column(-5), ...recorded(21).columns] }, candles);
+    expect(book?.columns.map((c) => c.openTime)).toEqual(Array.from({ length: 20 }, (_, i) => T0 + i * STEP));
+    expect(closedBook(null, candles)).toBeUndefined();
+  });
+
+  it("holds back a column the recorder has not called final, even when its candle is closed here, and passes the near totals as they came", () => {
+    const candles = series(20);
+    const book = closedBook({ band: 10, columns: [...recorded(19).columns, column(19, { closed: false })] }, candles);
+    expect(book?.columns).toHaveLength(19);
+    expect(book?.columns[18]).toEqual({ openTime: T0 + 18 * STEP, coverage: 1, from: 90, to: 110, bids: [[90, 19]], asks: [[100, 37]], near: { pct: 0.4, coverage: 1, bids: 18, asks: 36 } });
+    // No near totals measured: the field is simply not there.
+    const bare = closedBook({ band: 10, columns: [column(0, { near: null })] }, candles);
+    expect(bare?.columns[0] && "near" in bare.columns[0]).toBe(false);
+    expect(bare?.columns[0] && "closed" in bare.columns[0]).toBe(false);
+  });
+
+  it("the book block turns into its state line while the column of the last closed candle has not arrived, and back", () => {
+    const candles = series(30);
+    const late = closedBook(recorded(29), candles); // column of candle 29 still missing
+    const there = closedBook(recorded(30), candles);
+    const line = (book: typeof late) => blocksOf(runOverlay(fakeOverlay, { ...base, candles, book })).find((p) => p.block === "fake livro")?.text;
+    expect(line(late)).toBe("fake livro: sem livro para este candle");
+    expect(line(undefined)).toBe("fake livro: sem livro para este candle");
+    expect(line(there)).toMatch(/^compra/);
+    // The same once it arrived, whether the page saw the gap or was loaded afterwards.
+    expect(line(there)).toBe(line(closedBook(recorded(31), candles)));
+  });
+
+  it("gives the module the hourly candles and the book only when there are any", () => {
+    let seen: Record<string, unknown> = {};
+    const spy: OverlayModule = { marker: "x", compute: (input) => ((seen = input as never), fakeOverlay.compute(input)) };
+    const candles = series(12);
+    runOverlay(spy, { ...base, candles });
+    expect("book" in seen || "hourly" in seen).toBe(false);
+    const book = closedBook(recorded(12), candles);
+    runOverlay(spy, { ...base, candles, hourly: [], book });
+    expect(seen.book).toBe(book);
+    expect(seen.hourly).toEqual([]);
+  });
+
+  it("shows one line per block, keeps the title as sent and drops a block phrase about the forming candle", () => {
+    const candles = series(5);
+    const closed = T0 + 4 * STEP;
+    const view = runOverlay(
+      ok({
+        phrases: [
+          { openTime: closed, text: "a", block: "um" },
+          { openTime: closed, text: "b", block: "um" },
+          { openTime: closed, text: "c", block: " dois " },
+          { openTime: T0 + 5 * STEP, text: "d", block: "três" },
+          { openTime: closed, text: "e", block: 7 as never },
+          { openTime: closed, text: "f", block: "" },
+        ],
+      }),
+      { ...base, candles },
+    );
+    if (view.kind !== "ok") throw new Error(view.kind);
+    expect(view.phrases).toEqual([
+      { openTime: closed, text: "a", block: "um" },
+      { openTime: closed, text: "c", block: "dois" },
+      { openTime: closed, text: "e" },
+      { openTime: closed, text: "f" },
+    ]);
+  });
+});
+
+describe("readerRecord", () => {
+  const reader = { version: "v-test", thresholdsSha256: "abc" };
+  it("keeps the blocks exactly as shown, with the version they came from", () => {
+    const view = runOverlay(fakeOverlay, { ...base, candles: series(12) });
+    const rec = readerRecord(view, "5m", reader, false, 42);
+    expect(rec).toEqual({
+      at: 42,
+      interval: "5m",
+      openTime: T0 + 11 * STEP,
+      version: "v-test",
+      thresholdsSha256: "abc",
+      bookColumn: false,
+      blocks: [
+        { block: "fake fechamentos", text: "soma 1065" },
+        { block: "fake livro", text: "fake livro: sem livro para este candle" },
+      ],
+    });
+  });
+  it("records nothing when no block is shown", () => {
+    expect(readerRecord(runOverlay(fakeOverlay, { ...base, candles: [] }), "5m", reader, false, 1)).toBeUndefined();
+    expect(readerRecord(runOverlay(ok({ phrases: [{ openTime: T0, text: "sem bloco" }] }), { ...base, candles: series(3) }), "5m", reader, true, 1)).toBeUndefined();
+  });
+});
+
+describe("readerGap", () => {
+  it("marks the candles that were not read between two readings", () => {
+    expect(readerGap("5m", STEP, T0, T0 + 4 * STEP, 9)).toEqual({ at: 9, interval: "5m", gap: true, firstMissing: T0 + STEP, lastMissing: T0 + 3 * STEP, candles: 3 });
+    expect(readerGap("5m", STEP, T0, T0 + 2 * STEP, 9)?.candles).toBe(1);
+  });
+  it("marks nothing for neighbours, a repeated candle or a first reading", () => {
+    expect(readerGap("5m", STEP, T0, T0 + STEP, 9)).toBeUndefined();
+    expect(readerGap("5m", STEP, T0, T0, 9)).toBeUndefined();
+    expect(readerGap("5m", STEP, undefined, T0, 9)).toBeUndefined();
+    expect(readerGap("5m", STEP, 0, T0, 9)).toBeUndefined();
   });
 });

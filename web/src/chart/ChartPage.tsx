@@ -2,15 +2,15 @@
 // nothing from the order, wallet or engine code, and nothing there imports it.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fetchCompleteDays, fetchInstrumentMeta, INTERVAL_MS, missingOpenTimes, type Candle, type InstrumentMeta, type Interval } from "../marketdata";
+import { daysFromHours, fetchClosedHours, fetchInstrumentMeta, INTERVAL_MS, missingOpenTimes, type Candle, type InstrumentMeta, type Interval } from "../marketdata";
 import { CandleChart } from "./CandleChart";
-import { dailyIsBehind } from "./daily";
+import { hoursAreBehind } from "./daily";
 import { retryDelayMs } from "./draw";
 import "./chart.css";
 import { DEFAULT_FLOOR, FLOORS } from "../liquidity";
 import { LiquidityPanel } from "./LiquidityPanel";
 import { marksAt } from "./marks";
-import { DAY_CUT_UTC_MS } from "../overlay";
+import { DAY_CUT_UTC_MS, OVERLAY_ENABLED } from "../overlay";
 import { LevelsPanel } from "./LevelsPanel";
 import { useVolume } from "./useVolume";
 import { VolumePanel } from "./VolumePanel";
@@ -73,26 +73,29 @@ function useInstrumentMeta(symbol: string): Loaded<InstrumentMeta> {
   return state;
 }
 
+/** Hours asked of the source: the whole days below plus the day in progress. One request. */
+const HOURS_LOADED = (DAYS_LOADED + 1) * 24;
+
 /**
- * The last complete days. Asked once at start and again whenever the feed shows a candle of a
- * day the list does not cover yet (see daily.ts); the local clock does not decide it.
+ * The last closed 1-hour candles. Asked once at start and again whenever the feed shows a candle of an
+ * hour the list does not cover yet (see daily.ts); the local clock does not decide it.
  */
-function useCompleteDays(symbol: string, days: number, dayCutUtcMs: number, newestOpenTime: number | undefined): Loaded<Candle[]> {
+function useClosedHours(symbol: string, hours: number, newestOpenTime: number | undefined): Loaded<Candle[]> {
   const [state, setState] = useState<Loaded<Candle[]>>({});
   const newest = useRef(newestOpenTime);
   newest.current = newestOpenTime;
-  const behind = dailyIsBehind(state.data, newestOpenTime, dayCutUtcMs);
+  const behind = hoursAreBehind(state.data, newestOpenTime);
   useEffect(() => {
     if (!behind) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
     const load = (attempt: number) => {
-      fetchCompleteDays(symbol, days, dayCutUtcMs).then(
+      fetchClosedHours(symbol, hours).then(
         (data) => {
           if (!live) return;
           setState({ data });
-          // The source has not published the day that just ended yet: ask again, with growing waits.
-          if (dailyIsBehind(data, newest.current, dayCutUtcMs)) timer = setTimeout(() => load(attempt + 1), retryDelayMs(attempt, undefined, Date.now()));
+          // The source has not published the hour that just ended yet: ask again, with growing waits.
+          if (hoursAreBehind(data, newest.current)) timer = setTimeout(() => load(attempt + 1), retryDelayMs(attempt, undefined, Date.now()));
         },
         (err: unknown) => {
           if (!live) return;
@@ -106,7 +109,7 @@ function useCompleteDays(symbol: string, days: number, dayCutUtcMs: number, newe
       live = false;
       clearTimeout(timer);
     };
-  }, [symbol, days, dayCutUtcMs, behind]);
+  }, [symbol, hours, behind]);
   return state;
 }
 
@@ -114,7 +117,9 @@ export default function ChartPage() {
   const [interval, setIntervalValue] = useState<Interval>("5m");
   const feed = useCandleFeed(SYMBOL, interval);
   const meta = useInstrumentMeta(SYMBOL);
-  const days = useCompleteDays(SYMBOL, DAYS_LOADED, DAY_CUT_UTC_MS, feed.candles[feed.candles.length - 1]?.openTime);
+  const hours = useClosedHours(SYMBOL, HOURS_LOADED, feed.candles[feed.candles.length - 1]?.openTime);
+  // Whole days at the day cut, put together from the hours (the source only publishes days cut at 00:00 UTC).
+  const days = useMemo<Loaded<Candle[]>>(() => ({ data: hours.data && daysFromHours(hours.data, DAY_CUT_UTC_MS).slice(-DAYS_LOADED), error: hours.error }), [hours.data, hours.error]);
   const now = useNowMs();
   const [hovered, setHovered] = useState<Candle>();
   const [hoveredPrice, setHoveredPrice] = useState<number>();
@@ -127,7 +132,7 @@ export default function ChartPage() {
     localStorage.setItem(LIQUIDITY_FLOOR_KEY, String(floor));
     setLiquidityFloorValue(floor);
   };
-  const liquidity = useLiquidity(liquidityOn, interval, liquidityFloor);
+  const liquidity = useLiquidity(liquidityOn, interval, liquidityFloor, OVERLAY_ENABLED);
   const [volumeOn, setVolumeOn] = useState(() => localStorage.getItem(VOLUME_KEY) !== "0");
   const [volumeWindow, setVolumeWindowValue] = useState<VolumeWindowName>(() => (localStorage.getItem(VOLUME_WINDOW_KEY) === "week" ? "week" : "day"));
   // One scale per window: a week holds several times a day.
@@ -161,7 +166,7 @@ export default function ChartPage() {
   const last = feed.candles[feed.candles.length - 1];
   const shown = hovered ?? last;
   const closedCount = feed.candles.filter((c) => c.closed).length;
-  const overlay = useOverlay({ candles: feed.candles, daily: days.data, interval, tickSize: meta.data?.tickSize });
+  const overlay = useOverlay({ candles: feed.candles, daily: days.data, interval, tickSize: meta.data?.tickSize, hourly: hours.data, recorded: liquidity.data });
   // The same arrays until something drawn changes, so the chart is not touched on every tick.
   const { lines, marks } = useMemo(
     () => (overlay.view?.kind === "ok" ? { lines: overlay.view.lines, marks: overlay.view.marks } : { lines: undefined, marks: undefined }),

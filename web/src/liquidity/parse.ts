@@ -1,7 +1,7 @@
 // Reads the answers of the local order-book server. Anything that is not the
 // agreed shape is refused as a whole: a half-understood book must not be drawn.
 
-import type { Band, LiquidityColumn, LiquidityData, LiquidityNow } from "./types";
+import type { Band, LiquidityColumn, LiquidityData, LiquidityNear, LiquidityNow } from "./types";
 
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
@@ -29,6 +29,14 @@ function range(o: Record<string, unknown>): { from: number; to: number } {
   return { from: o.lo, to: o.hi };
 }
 
+/** Absent or null = not measured. A malformed one refuses the answer, like the rest. */
+function near(v: unknown): LiquidityNear | null {
+  if (v === undefined || v === null) return null;
+  const n = object(v);
+  if (!num(n.pct) || n.pct <= 0 || !num(n.coverage) || n.coverage < 0 || n.coverage > 1 || !num(n.bids) || n.bids < 0 || !num(n.asks) || n.asks < 0) throw new Error("malformed near totals");
+  return { pct: n.pct, coverage: n.coverage, bids: n.bids, asks: n.asks };
+}
+
 /**
  * `/liquidity` answer: one column per candle (stamped with the candle's open
  * time, which must sit on the interval) and the book as of its last window,
@@ -45,7 +53,7 @@ export function parseLiquidity(json: unknown, intervalMs: number): LiquidityData
     if (!num(c.t) || c.t % intervalMs !== 0) throw new Error("column not aligned to the candle interval");
     if (!num(c.coverage) || c.coverage < 0 || c.coverage > 1) throw new Error("malformed coverage");
     const { from, to } = range(c);
-    columns.push({ openTime: c.t, coverage: c.coverage, from, to, bids: bands(c.bids, from, to, band), asks: bands(c.asks, from, to, band) });
+    columns.push({ openTime: c.t, coverage: c.coverage, from, to, bids: bands(c.bids, from, to, band), asks: bands(c.asks, from, to, band), closed: c.closed === true, near: near(c.near) });
   }
   columns.sort((a, b) => a.openTime - b.openTime);
   let now: LiquidityNow | null = null;

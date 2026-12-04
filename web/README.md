@@ -188,6 +188,23 @@ repository root and must never be committed, bundled or served outside this mach
   chosen, joined, ordered and measured (distance in % and in average daily ranges). `web/` only lists
   them as text (`src/chart/LevelsPanel.tsx`); it draws no line for them and decides nothing. The page
   hands the module the last 30 complete days.
+- A phrase may name a `block`: those are listed apart, one line per block, title and text as sent, in
+  one plain style. The module also receives raw data it may read: the closed 1-hour candles the page
+  already loads (about a month) and the recorded order book, but only columns that are final (candle
+  closed here and the recorder's `closed: true`), never the forming candle or the book "as of now"
+  (`src/overlay/book.ts`). That is what makes a block say the same live and after a reload, and on a
+  short and a long page (tested with the fake overlay, 150 against 500 candles). `web/` holds no
+  block name and no state name.
+- `scripts/reader-log.mjs` is a process meant to stay on: for every closed 5-minute and 1-hour candle
+  it builds the page's input, runs the same `src/overlay/run.ts` and appends the blocks shown to
+  `indicators/reader-log/YYYY-MM-DD.jsonl` (ignored by git), with the module's version and the hash
+  of its thresholds. It holds no rule. It asks the public klines endpoint once per closed 5-minute
+  candle and once per hour, through `build/requestGuard.ts` (weight ceiling, pause kept on disk so a
+  restart respects it); before each request a weight-1 call reads what this IP already spent in
+  the minute. The order book comes from the local server. A candle it did not read is marked as a
+  gap and never filled in; a restart goes on from the last candle read; when a source file changes
+  it ends and launchd starts it again with the new module. The log says what the reader would say,
+  not what anyone saw. `--dry` prints one pass. Started by `harness/autostart.sh`.
 - Tests here use `src/overlay/fake.ts`, a deliberately silly overlay. No test in `web/` may load
   the private module or store anything it produced. Green CI therefore says nothing about the
   real indicators or their phrases; those tests live in `indicators/` and run only locally.

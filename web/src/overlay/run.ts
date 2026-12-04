@@ -4,7 +4,7 @@
 // or a phrase about one.
 
 import { INTERVAL_MS, missingOpenTimes, type Candle, type Interval } from "../marketdata";
-import type { OverlayLevel, OverlayLevels, OverlayLine, OverlayMark, OverlayModule, OverlayPhrase, OverlaySide } from "./contract";
+import type { OverlayBook, OverlayLevel, OverlayLevels, OverlayLine, OverlayMark, OverlayModule, OverlayPhrase, OverlaySide } from "./contract";
 
 /** 03:00 UTC = midnight in São Paulo (D55). A parameter of the calculation, written on the screen next to the daily figures. */
 export const DAY_CUT_UTC_MS = 3 * 60 * 60_000;
@@ -13,6 +13,7 @@ const MAX_LINES = 100;
 const MAX_NOTICES = 10;
 const MAX_PHRASES = 20;
 const MAX_TEXT = 300;
+const MAX_BLOCK_TITLE = 40;
 export const MAX_LEVELS_PER_SIDE = 4;
 const MAX_LEVEL_NAMES = 8;
 
@@ -41,6 +42,8 @@ export interface RunInput {
   daily: readonly Candle[];
   interval: Interval;
   tickSize: string | undefined;
+  hourly?: readonly Candle[];
+  book?: OverlayBook;
 }
 
 const SIDES: readonly OverlaySide[] = ["up", "down", "none"];
@@ -95,13 +98,13 @@ export function isUsable(candles: readonly Candle[], intervalMs: number): boolea
 }
 
 export function runOverlay(module: OverlayModule, input: RunInput): OverlayView {
-  const { candles, daily, interval, tickSize } = input;
+  const { candles, daily, interval, tickSize, hourly, book } = input;
   if (candles.length === 0 || tickSize === undefined) return { kind: "waiting" };
   if (!isUsable(candles, INTERVAL_MS[interval])) return { kind: "incomplete" };
 
   let out: Record<string, unknown>;
   try {
-    const raw: unknown = module.compute({ candles, daily, interval, tickSize, dayCutUtcMs: DAY_CUT_UTC_MS });
+    const raw: unknown = module.compute({ candles, daily, interval, tickSize, dayCutUtcMs: DAY_CUT_UTC_MS, ...(hourly && { hourly }), ...(book && { book }) });
     if (typeof raw !== "object" || raw === null) return { kind: "failed" };
     out = raw as Record<string, unknown>;
   } catch {
@@ -139,12 +142,19 @@ export function runOverlay(module: OverlayModule, input: RunInput): OverlayView 
   marks.sort((a, b) => a.openTime - b.openTime);
 
   const phrases: OverlayPhrase[] = [];
+  const blocks = new Set<string>();
   for (const p of list(out.phrases)) {
     const candle = typeof p.openTime === "number" ? byTime.get(p.openTime) : undefined;
     const body = text(p.text);
     // Phrases only describe closed candles.
     if (!candle || !candle.closed || body === undefined) continue;
-    phrases.push({ openTime: candle.openTime, text: body });
+    const block = text(p.block)?.trim().slice(0, MAX_BLOCK_TITLE);
+    if (block !== undefined) {
+      // One line per block.
+      if (blocks.has(block)) continue;
+      blocks.add(block);
+    }
+    phrases.push({ openTime: candle.openTime, text: body, ...(block !== undefined && { block }) });
     if (phrases.length === MAX_PHRASES) break;
   }
 

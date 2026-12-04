@@ -18,3 +18,17 @@ export function dailyIsBehind(daily: readonly Candle[] | undefined, newestOpenTi
   const last = daily[daily.length - 1];
   return last === undefined || last.openTime < previousDay;
 }
+
+const HOUR_MS = INTERVAL_MS["1h"];
+
+/**
+ * True when `hourly` does not end with the hour right before the hour of the
+ * newest candle, or was never loaded. Decided by the data, like the days.
+ */
+export function hoursAreBehind(hourly: readonly Candle[] | undefined, newestOpenTime: number | undefined): boolean {
+  if (hourly === undefined) return true;
+  if (newestOpenTime === undefined) return false;
+  const previousHour = Math.floor(newestOpenTime / HOUR_MS) * HOUR_MS - HOUR_MS;
+  const last = hourly[hourly.length - 1];
+  return last === undefined || last.openTime < previousHour;
+}

@@ -1,7 +1,7 @@
 """Testes offline do livro local (sem rede): python3 -m unittest discover harness/tools/orderbook"""
 import unittest
 
-from book import Book, units
+from book import Book, check_compare, units
 
 
 def snap(last_id, bids, asks):
@@ -68,6 +68,53 @@ class RefreshTest(unittest.TestCase):
         self.assertEqual((b.lo, b.hi), (9700, 10300))
         self.assertEqual(qty(b, "A", "109.00"), 0)
         self.assertEqual(b.update_id, 200)
+
+
+class CheckTest(unittest.TestCase):
+    """Achado M8 da Lupa: a conferência tem de enxergar o nível que o livro local tem e a foto não traz."""
+
+    def book(self):
+        b, t = Book(), set()
+        b.load_snapshot(snap(100, [("99.00", "1"), ("95.00", "2"), ("90.00", "1")],
+                             [("101.00", "1"), ("105.00", "50"), ("109.00", "3"), ("110.00", "1")]), t, keep_range=False)
+        return b
+
+    def chk(self, last_id, bids, asks, later=()):
+        s = snap(last_id, bids, asks)
+        levels = [(side, units(p, 2), units(q, 8)) for side, key in (("B", "bids"), ("A", "asks")) for p, q in s[key]]
+        return {"id": last_id, "levels": levels, "later": {(side, units(p, 2)) for side, p in later}}
+
+    def test_ghost_inside_the_photo_range_is_counted_and_removed(self):
+        b, touched = self.book(), set()
+        # a foto vai de 95 a 109 e não traz a venda de 50 em 105: ordem fantasma no livro local
+        c = self.chk(100, [("99.00", "1"), ("95.00", "2")], [("101.00", "1"), ("109.00", "3")])
+        self.assertEqual(check_compare(b, c, touched), (4, 0, 0, 1))
+        self.assertEqual(qty(b, "A", "105.00"), 0)
+        self.assertEqual(b.bands["A"][100], units("1", 8) + units("3", 8))  # a faixa perde só a fantasma
+        self.assertIn(("A", 100), touched)  # a mudança sai na próxima janela gravada
+        self.assertEqual(check_compare(b, c, set()), (4, 0, 0, 0))  # conferindo de novo: limpo
+
+    def test_levels_outside_the_photo_range_are_not_ghosts(self):
+        b = self.book()
+        c = self.chk(100, [("99.00", "1"), ("95.00", "2")], [("101.00", "1"), ("105.00", "50"), ("109.00", "3")])
+        self.assertEqual(check_compare(b, c, set()), (5, 0, 0, 0))  # 90 e 110 ficam fora do alcance da foto
+        self.assertEqual((qty(b, "B", "90.00"), qty(b, "A", "110.00")), (units("1", 8), units("1", 8)))
+
+    def test_level_posted_after_the_photo_is_not_a_ghost(self):
+        b = self.book()
+        b.apply_event(ev(101, 102, asks=[("103.00", "9")]), set())
+        c = self.chk(100, [("99.00", "1"), ("95.00", "2")], [("101.00", "1"), ("105.00", "50"), ("109.00", "3")],
+                     later=[("A", "103.00")])
+        self.assertEqual(check_compare(b, c, set()), (5, 0, 0, 0))
+        self.assertEqual(qty(b, "A", "103.00"), units("9", 8))
+
+    def test_wrong_quantity_is_counted_and_fixed_unless_it_changed_later(self):
+        b = self.book()
+        c = self.chk(100, [("99.00", "4"), ("95.00", "7")], [("101.00", "1"), ("105.00", "50"), ("109.00", "3")],
+                     later=[("B", "95.00")])
+        self.assertEqual(check_compare(b, c, set()), (3, 1, 1, 0))
+        self.assertEqual(qty(b, "B", "99.00"), units("4", 8))  # consertado pela foto
+        self.assertEqual(qty(b, "B", "95.00"), units("2", 8))  # mudou depois da foto: o fluxo manda
 
 
 if __name__ == "__main__":
