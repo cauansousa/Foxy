@@ -1,0 +1,20 @@
+a213524eff397c310c509fcc10045e0d89eec59291c067f355d1307b8df5b87b  indicators/src/shadow-params.ts
+155e63579ef63e130215362aa0be136027ae52583e8b24f2e3675a3f5400ed37  indicators/src/shadow-base.ts
+3bc60fa3589e00ed47216866b5b781d4ec7914e519feddbcede68d4a90264f8d  indicators/src/shadow.ts
+fe551a20372f0bd14c6299c88b222d0fd6760c6d5670562980620ea849a86068  indicators/src/shadow-row.ts
+3929270a3e4a7e8690c21355621dc6ff490e77614b411be678ee0f4d0709d074  indicators/src/hours.ts
+8a83ec42b900170234db1312b77965de059878f4aeb74601fe2cc791d6e7c7f3  indicators/src/candle.ts
+a2fcb53c2573aec7941aa58375c03c0910b729985c4cd5844b359ccab61b99a5  indicators/src/reader-rule.ts
+a5dcbad1b67881994f598cb126e91259ea4f6ddd6f32dc2f98a8ecdadcf34db4  indicators/src/reader-params.ts
+caedd0c130cfaa9a44eaa77273dc34c38b7ed7cc58c0bd1f89315515aca8b558  indicators/src/reader-thresholds.ts
+3c3b30ff121a41bde639ac8e2b3e43686f58aa855bb1320afef7813d58c2fab8  indicators/shadow/run.ts
+80f445a5f1255315ecc648ab51a6c26eb3fe7dc3dfe76918fcdf51e8bd158552  indicators/shadow/base-derive.ts
+# m7.2-sombra-v2: versão 2 do modo sombra (contagem de versões: 2). Régua: harness/rounds/r4/sombra-lupa.md.
+# A versão 1 (hashes 119dd45f..., 155e6357..., fc266af5...) nunca foi commitada nem usada: a revisão da Lupa
+# (harness/rounds/r4/revisao-lupa-2.md, 70.1 e 70.2) pediu duas mudanças em arquivo travado antes do commit.
+# Versão 2: (70.1) derivativo só vale se já tinha chegado quando a linha do candle foi gravada; (70.2) o hash
+# passa a cobrir tudo de que a sombra depende: definições, base e o script que a gera, código de evento/modelo/
+# episódios/placar, a função da linha gravada, a montagem das horas, a conversão de candle, a regra, os
+# parâmetros e os limiares do leitor (cujos estados são variáveis da sombra) e o script do placar.
+# Todos os arquivos são privados (D36). Mexer em qualquer um é versão nova, com placar zerado.
+# Nenhum registro existe até aqui: o registro só é ligado depois deste arquivo estar commitado e no remoto.

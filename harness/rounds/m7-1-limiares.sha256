@@ -6,3 +6,9 @@ a5dcbad1b67881994f598cb126e91259ea4f6ddd6f32dc2f98a8ecdadcf34db4  indicators/src
 # Versão 1 (limiares 1b0722e22a268ab622b3c6d19d278a506670cbcd9cf44bd93e5783910e0a2d08): descartada antes de qualquer frase,
 # por defeito na regra de derivação, visto ao ler os números gerados.
 # Nenhuma frase do leitor foi emitida com nenhuma das três até aqui: o leitor está desligado no módulo.
+# 04/12, pedido da Lupa (71.2): hash dos arquivos da regra do leitor.
+# Testemunha da Lupa, do arquivo único no momento em que o leitor foi ligado:
+# 230e0c4abdc23ad80531e65793ab7b85c9d09f09e9a7268e57c33b51b1005671  indicators/src/reader.ts
+# Depois disso o arquivo foi separado em regra (contas e estados) e textos, sem mudar conta nem limiar:
+a2fcb53c2573aec7941aa58375c03c0910b729985c4cd5844b359ccab61b99a5  indicators/src/reader-rule.ts
+110287031723bd3b9d38baef49e56384afc7fcc8bce038c67e11617d32108184  indicators/src/reader.ts
