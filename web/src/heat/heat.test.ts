@@ -52,6 +52,19 @@ describe("planHeat", () => {
       seen.add(k);
     }
   });
+  it("with a reach, the axis is the prices travelled plus that much, whatever lies beyond, and the scale stays", () => {
+    const plan = planHeat(grid, 200, 400, 0, 0.1);
+    expect(plan.low).toBeCloseTo(90);
+    expect(plan.high).toBeCloseTo(115.5);
+    expect(plan.max).toBe(100);
+    // 150 (the strongest) and 80 are off the picture; 110 and 100 are in it.
+    expect(plan.rects.map((r) => r.side).sort()).toEqual(["above", "below"]);
+    for (const r of plan.rects) {
+      expect(r.y).toBeGreaterThanOrEqual(0);
+      expect(r.y + r.h).toBeLessThanOrEqual(400);
+    }
+    expect(plan.rects.every((r) => r.step < HEAT_STEPS)).toBe(true);
+  });
   it("is empty for an empty grid", () => {
     expect(planHeat({ ...grid, columns: [] }, 100, 100, 0).rects).toEqual([]);
   });
@@ -66,9 +79,7 @@ describe("readHeat and sumSides", () => {
   });
   it("adds up the last column by distance", () => {
     const sums = sumSides(grid)!;
-    expect(sums.above.total).toBe(100);
     expect(sums.above.within).toEqual([0, 0, 0]);
-    expect(sums.below.total).toBe(25);
     // The band 100-110 holds the price: distance 0. The band 80-90 ends 14.3% away.
     expect(sums.below.within).toEqual([5, 5, 5]);
   });

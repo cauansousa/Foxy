@@ -447,3 +447,6 @@
   font-size: var(--fs-s);
   white-space: normal;
 }
+.chart-heat-floor-2 {
+  margin-left: 0;
+}

@@ -4,13 +4,14 @@
 // about how the values were reached; names and units are shown as they came.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { DEFAULT_HEAT_FLOOR, distancePct, heatIsStale, HEAT_FLOORS, HEAT_STEPS, HEAT_WINDOWS, planHeat, readHeat, shortQty, signedPct, SUM_DISTANCES, sumSides, type HeatLevel, type HeatSide, type HeatWindow } from "../heat";
+import { DEFAULT_HEAT_FLOOR, DEFAULT_HEAT_REACH, HEAT_REACHES, distancePct, heatIsStale, HEAT_FLOORS, HEAT_STEPS, HEAT_WINDOWS, planHeat, readHeat, shortQty, signedPct, SUM_DISTANCES, sumSides, type HeatLevel, type HeatSide, type HeatWindow } from "../heat";
 import { Fold } from "./Fold";
 import { formatDateTime } from "./time";
 import { useHeat, type HeatSource } from "./useHeat";
 
 const WINDOW_KEY = "foxy.chart.heat.window";
 const FLOOR_KEY = "foxy.chart.heat.floor";
+const REACH_KEY = "foxy.chart.heat.reach";
 /** Neither is a candle colour: here colour says the side of the price, not a direction. */
 export const HEAT_RGB: Record<HeatSide, string> = { above: "227, 169, 60", below: "91, 141, 239" };
 const alphaOf = (step: number) => 0.12 + (0.88 * step) / HEAT_STEPS;
@@ -42,6 +43,14 @@ export function HeatView({ source, formatPrice }: Props) {
     const saved = Number(localStorage.getItem(FLOOR_KEY) ?? Number.NaN);
     return (HEAT_FLOORS as readonly number[]).includes(saved) ? saved : DEFAULT_HEAT_FLOOR;
   });
+  const [reach, setReachValue] = useState(() => {
+    const saved = Number(localStorage.getItem(REACH_KEY) ?? Number.NaN);
+    return (HEAT_REACHES as readonly number[]).includes(saved) ? saved : DEFAULT_HEAT_REACH;
+  });
+  const setReach = (r: number) => {
+    localStorage.setItem(REACH_KEY, String(r));
+    setReachValue(r);
+  };
   const { status, grid } = useHeat(source, window);
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -63,7 +72,7 @@ export function HeatView({ source, formatPrice }: Props) {
 
   const plotW = Math.max(0, size.w - AXIS_W);
   const plotH = Math.max(0, size.h - AXIS_H);
-  const plan = useMemo(() => (grid ? planHeat(grid, plotW, plotH, floor) : undefined), [grid, plotW, plotH, floor]);
+  const plan = useMemo(() => (grid ? planHeat(grid, plotW, plotH, floor, reach) : undefined), [grid, plotW, plotH, floor, reach]);
 
   useEffect(() => {
     const c = canvas.current;
@@ -94,12 +103,13 @@ export function HeatView({ source, formatPrice }: Props) {
       g.fillText(p.toLocaleString("pt-BR", { maximumFractionDigits: 0 }), plotW + 6, y);
     }
     // Time marks.
-    const marks = Math.max(2, Math.floor(plotW / 110));
+    const marks = Math.max(2, Math.floor(plotW / 130));
     g.textAlign = "center";
     for (let i = 1; i <= marks; i++) {
       const t = plan.from + ((plan.to - plan.from) * i) / (marks + 1);
       const label = formatDateTime(t);
-      g.fillText(window === "24h" ? label.slice(label.indexOf(",") + 2) : label.slice(0, label.indexOf(",")), xOf(t), plotH + AXIS_H / 2);
+      // Longer windows show the day and the hour: several marks fall on the same day.
+      g.fillText(window === "24h" ? label.slice(label.indexOf(",") + 2) : `${label.slice(0, label.indexOf(","))} ${label.slice(label.indexOf(",") + 2, label.indexOf(":"))}h`, xOf(t), plotH + AXIS_H / 2);
     }
     g.textAlign = "left";
 
@@ -224,6 +234,16 @@ export function HeatView({ source, formatPrice }: Props) {
               </button>
             ))}
             <label className="chart-heat-floor">
+              <span className="muted">Alcance</span>
+              <select value={reach} onChange={(e) => setReach(Number(e.target.value))} aria-label="Até onde o eixo de preço vai">
+                {HEAT_REACHES.map((r) => (
+                  <option key={r} value={r}>
+                    {r === 0 ? "tudo" : `±${Math.round(r * 100)}%`}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="chart-heat-floor chart-heat-floor-2">
               <span className="muted">Piso</span>
               <select value={floor} onChange={(e) => setFloor(Number(e.target.value))} aria-label="Piso de intensidade">
                 {HEAT_FLOORS.map((f) => (
@@ -239,22 +259,26 @@ export function HeatView({ source, formatPrice }: Props) {
               )}
             </label>
           </div>
-          {grid && plan && plan.max > 0 && (
+          {grid && plan && (
             <div className="chart-heat-scale num">
-              {(["above", "below"] as const).map((side) => (
-                <span key={side}>
-                  {names[side]}{" "}
-                  <span className="chart-liquidity-ramp" aria-hidden="true">
-                    {Array.from({ length: HEAT_STEPS }, (_, i) => (
-                      <i key={i} style={{ background: `rgba(${HEAT_RGB[side]}, ${alphaOf(i + 1)})` }} />
-                    ))}
+              {plan.max > 0 &&
+                (["above", "below"] as const).map((side) => (
+                  <span key={side}>
+                    {names[side]}{" "}
+                    <span className="chart-liquidity-ramp" aria-hidden="true">
+                      {Array.from({ length: HEAT_STEPS }, (_, i) => (
+                        <i key={i} style={{ background: `rgba(${HEAT_RGB[side]}, ${alphaOf(i + 1)})` }} />
+                      ))}
+                    </span>
                   </span>
+                ))}
+              {plan.max > 0 && (
+                <span>
+                  cor cheia = {shortQty(plan.max)} {grid.unit} por faixa de {formatPrice(grid.band)}
                 </span>
-              ))}
-              <span>
-                cor cheia = {shortQty(plan.max)} {grid.unit} por faixa de {formatPrice(grid.band)}
-              </span>
-              {fresh && grid.stats?.map((st) => (
+              )}
+              {/* Always there, also with an empty or an old map: that is when "it covers almost nothing" matters most. */}
+              {grid.stats?.map((st) => (
                 <span key={st.name}>
                   <span className="muted">{st.name}:</span> {st.value}
                 </span>
@@ -320,11 +344,6 @@ export function HeatView({ source, formatPrice }: Props) {
                       <td>{shortQty(sums.below.within[i]!)}</td>
                     </tr>
                   ))}
-                  <tr>
-                    <td>tudo o que o mapa tem</td>
-                    <td>{shortQty(sums.above.total)}</td>
-                    <td>{shortQty(sums.below.total)}</td>
-                  </tr>
                 </tbody>
               </table>
             ) : (

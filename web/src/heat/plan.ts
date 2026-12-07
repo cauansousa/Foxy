@@ -8,6 +8,12 @@ export const HEAT_STEPS = 8;
 /** Floors offered on the page, as fractions of the largest cell of the window. */
 export const HEAT_FLOORS = [0, 0.05, 0.1, 0.2, 0.4] as const;
 export const DEFAULT_HEAT_FLOOR = 0.05;
+/**
+ * How far above the highest and below the lowest price of the window the vertical axis goes, as fractions
+ * of the price; 0 = as far as there is anything painted. Cells beyond it are simply off the picture.
+ */
+export const HEAT_REACHES = [0.03, 0.05, 0.1, 0.2, 0] as const;
+export const DEFAULT_HEAT_REACH = 0.1;
 /** Distances (percent of the price) at which the page adds up what lies on each side. */
 export const SUM_DISTANCES = [1, 3, 5] as const;
 
@@ -50,10 +56,12 @@ export interface HeatPlan {
 }
 
 /**
- * Lays the grid on a `width` x `height` area. The vertical range is the prices travelled plus every painted
- * cell, with a small margin. When several bands share a pixel row, the row shows the strongest of them.
+ * Lays the grid on a `width` x `height` area. With `reach` 0 the vertical range is the prices travelled plus
+ * every painted cell, with a small margin; otherwise it is the prices travelled plus `reach` of the price on
+ * each side, and what lies beyond is not drawn. The colour scale does not depend on it: full strength is
+ * always the largest cell of the whole grid. When several bands share a pixel row, the row shows the strongest.
  */
-export function planHeat(grid: HeatGrid, width: number, height: number, floor: number): HeatPlan {
+export function planHeat(grid: HeatGrid, width: number, height: number, floor: number, reach = 0): HeatPlan {
   const max = heatMax(grid);
   const cols = grid.columns;
   const empty: HeatPlan = { max, low: 0, high: 0, from: 0, to: 0, rects: [], line: [], lastPrice: undefined };
@@ -63,17 +71,24 @@ export function planHeat(grid: HeatGrid, width: number, height: number, floor: n
   for (const c of cols) {
     low = Math.min(low, c.price);
     high = Math.max(high, c.price);
-    for (const side of [c.above, c.below]) {
-      for (const [p, v] of side) {
-        if (heatStep(v, max, floor) === 0) continue;
-        low = Math.min(low, p);
-        high = Math.max(high, p + grid.band);
+  }
+  if (reach > 0) {
+    low *= 1 - reach;
+    high *= 1 + reach;
+  } else {
+    for (const c of cols) {
+      for (const side of [c.above, c.below]) {
+        for (const [p, v] of side) {
+          if (heatStep(v, max, floor) === 0) continue;
+          low = Math.min(low, p);
+          high = Math.max(high, p + grid.band);
+        }
       }
     }
+    const pad = Math.max((high - low) * 0.04, grid.band);
+    low -= pad;
+    high += pad;
   }
-  const pad = Math.max((high - low) * 0.04, grid.band);
-  low -= pad;
-  high += pad;
   const from = cols[0]!.t;
   const to = cols[cols.length - 1]!.t + grid.columnMs;
   const xOf = (t: number) => ((t - from) / (to - from)) * width;
@@ -89,8 +104,9 @@ export function planHeat(grid: HeatGrid, width: number, height: number, floor: n
       for (const [p, v] of c[side]) {
         const step = heatStep(v, max, floor);
         if (step === 0) continue;
-        const top = Math.floor(yOf(p + grid.band));
-        const bottom = Math.max(top + 1, Math.floor(yOf(p)));
+        if (p >= high || p + grid.band <= low) continue;
+        const top = Math.max(0, Math.floor(yOf(p + grid.band)));
+        const bottom = Math.min(Math.ceil(height), Math.max(top + 1, Math.floor(yOf(p))));
         for (let y = top; y < bottom; y++) if ((rows.get(y) ?? 0) < step) rows.set(y, step);
       }
       // Runs of equal step become one rectangle.
@@ -120,21 +136,20 @@ export function readHeat(grid: HeatGrid, t: number, price: number): { t: number;
 }
 
 export interface SideSums {
-  /** Everything listed on that side of the last column. */
-  total: number;
   /** Added up from the price out to each distance of SUM_DISTANCES, in that order. */
   within: number[];
 }
 
-/** Sums of the last column on each side of its price. Plain additions: every listed cell counts, whatever the floor. */
+/**
+ * Sums of the last column on each side of its price, out to fixed distances only. Plain additions: every
+ * listed cell within the distance counts, whatever the floor. There is no grand total of a side on purpose.
+ */
 export function sumSides(grid: HeatGrid): Record<HeatSide, SideSums> | undefined {
   const col = grid.columns[grid.columns.length - 1];
   if (!col) return undefined;
   const of = (side: readonly HeatCell[], sign: 1 | -1): SideSums => {
     const within = SUM_DISTANCES.map(() => 0);
-    let total = 0;
     for (const [p, v] of side) {
-      total += v;
       // Distance of the band's nearest edge.
       const edge = sign === 1 ? p : p + grid.band;
       const pct = ((edge - col.price) * sign * 100) / col.price;
@@ -142,7 +157,7 @@ export function sumSides(grid: HeatGrid): Record<HeatSide, SideSums> | undefined
         if (pct <= d) within[i]! += v;
       });
     }
-    return { total, within };
+    return { within };
   };
   return { above: of(col.above, 1), below: of(col.below, -1) };
 }
