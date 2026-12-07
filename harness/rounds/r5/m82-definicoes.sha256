@@ -1,0 +1,20 @@
+fb8b1d6defd587c6515da45bda1bbd3b618d60b3b1ea6ce818f8dfce73a4398e  indicators/m82/definicoes.ts
+8bc59bfdc2f20e133c2c6dbed8718d5bfabdeca40833203e4fca7cc481c5f50d  indicators/m82/lib.ts
+aa105161fcf9409b059382167e4b7fc4df291c91e3e8d3ce3ad0c7d2d0c7bcbb  indicators/m82/medir.ts
+036e82b5cbbaef2fa129b172b32c10ae0eb983c8a8d6a7474cfc94c93b40d80f  indicators/precisao/definicoes.ts
+4930862cc25f7ed40c16fe9e0f09bb5890aa6ab27b18f51191d909d974167418  indicators/precisao/lib.ts
+22d215e03ebfa63a8bd84c9feb6593e35b78cbf5b59b90e8544136537014af15  indicators/precisao/feeds.ts
+# m82-v1: definições e código da medição do M8.2, estratégia de risco/retorno (contagem de versões: 1).
+# Critério e conferência da Lupa: harness/rounds/r5/m82-critica-lupa.md. Resumo: harness/rounds/r5/m82-definicoes-pavio.md.
+# As três últimas linhas são do relatório de precisão (sinais, simulação e leitura dos candles), sem mudança
+# desde harness/rounds/r5/precisao.sha256.
+# Nenhum número foi rodado. O script recusa rodar enquanto este arquivo não estiver commitado e no remoto, recusa
+# rodar a mesma etapa duas vezes, e recusa a etapa de escolha se o período de confirmação já estiver em disco.
+# O arquivo de escolha, se houver confirmação, recebe hash próprio (m82-escolha.sha256) antes de o período antigo ser baixado.
+#
+# Testemunha, não travada: o código da tela de onde saem os sinais, como estava neste hash.
+# f48c0519150611a514d7e6e6667bfc8e4ff8a5e40b657f46d75415a416744ee8  indicators/src/web.ts
+# 38f16fb244fb715985bce79a87ceaf23b587ab1eea9f3eba2689363910b5d2b7  indicators/src/sigmaflow.ts
+# 297526b9587c07d9aaade192453e61534d56350fbcddad9780691d65b7099ba1  indicators/src/vtx.ts
+# 8a83ec42b900170234db1312b77965de059878f4aeb74601fe2cc791d6e7c7f3  indicators/src/candle.ts
+# fdcdffc1840a7426901edd7c8a384622bf003658895d42ded3fd69e6a1954f99  indicators/src/levels.ts
