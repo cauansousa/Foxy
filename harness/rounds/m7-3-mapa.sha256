@@ -1,0 +1,15 @@
+f920d57f0d99385a2887a973ed70d4b1079b0f18dcdb689d4932f4b6c2ec450a  indicators/src/liqmap-params.ts
+51983b9bff64f90efd986f357dd7f8ba483660d8b0e27a3ab6beda17943ea749  indicators/src/liqmap.ts
+3332c86a6b62a1b1316a8728b6abbea358ce28076300f906865d242829b1215d  indicators/src/liqmap-series-params.ts
+0fa9678177932309e1c205f709e4e959ad4125e6187855e69dfb940983b530ed  indicators/src/liqmap-series.ts
+04971d9497973dc7fc6cfec972e7dba49e9d42e97e28f6c10e25e5270c1083f8  indicators/liqmap/gerar.ts
+# m7.3-mapa-v2: versão 2 do mapa estimado de liquidações (contagem de versões: 2). Nenhum dado real usado até aqui.
+# As duas primeiras linhas são o núcleo de 04/dez (suposições e método), sem mudança: mesmo hash da versão 1.
+# As três seguintes são novas: série de colunas que não se redesenha, definição única de zona intensa
+# (painel e conferência) e o gerador dos arquivos da tela.
+# Critério: harness/rounds/r6/criterio-lupa.md (substitui a seção 2 de harness/rounds/r4/revisao-lupa-2.md).
+# Conferido pela Lupa antes deste hash (mesmo arquivo, "Reconferência da versão 2 do mapa").
+# A chave e a origem ficam fora do hash; a origem entra aqui, como comentário, no commit que ligar a chave.
+# A conferência (#91) tem definições e hash próprios, antes do primeiro congelamento contado.
+# Chave ligada em 07/12/2026, depois do commit 0e9bc2d. Origem do mapa: 1794096000000 (08/11/2026 00:00 UTC),
+# gravada pelo gerador na primeira rodada; se a chave apontar outra, ele recusa rodar. Mudar a origem é versão nova.

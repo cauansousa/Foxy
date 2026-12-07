@@ -4,9 +4,12 @@ import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
+import { heatFiles } from "./build/heatFiles.ts";
+import { indicatorGuard } from "./build/indicatorGuard.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
+const indicatorsDir = path.resolve(repoRoot, "indicators");
 const deploymentsDir = path.resolve(repoRoot, "contracts/deployments");
 
 /** Every readable contracts/deployments/<network>.json (localhost, arbitrumSepolia, ...). */
@@ -52,7 +55,7 @@ function devDeployments(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), devDeployments()],
+  plugins: [indicatorGuard(indicatorsDir, here), react(), devDeployments(), heatFiles(path.resolve(indicatorsDir, "liqmap-out"))],
   resolve: {
     alias: { "@shared": path.resolve(repoRoot, "shared/src/index.ts") },
   },
@@ -60,9 +63,15 @@ export default defineConfig({
     port: 5173,
     // `shared/` lives outside the web root.
     fs: { allow: [here, path.resolve(repoRoot, "shared")] },
+    // Reached from Cauan's phone through `tailscale serve` (private tailnet only).
+    allowedHosts: [".ts.net"],
+    // The order-book recorder's server (harness/tools/orderbook, `book.py serve`) listens only on
+    // this machine. The chart reaches it through this same origin, so no other port is exposed;
+    // that server refuses any Host but its own, hence changeOrigin.
+    proxy: { "/liq": { target: "http://127.0.0.1:8766", changeOrigin: true, rewrite: (p) => p.replace(/^\/liq/, "") } },
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "build/**/*.test.ts"],
   },
 });

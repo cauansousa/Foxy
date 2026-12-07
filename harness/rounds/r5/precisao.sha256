@@ -1,0 +1,29 @@
+036e82b5cbbaef2fa129b172b32c10ae0eb983c8a8d6a7474cfc94c93b40d80f  indicators/precisao/definicoes.ts
+4930862cc25f7ed40c16fe9e0f09bb5890aa6ab27b18f51191d909d974167418  indicators/precisao/lib.ts
+22d215e03ebfa63a8bd84c9feb6593e35b78cbf5b59b90e8544136537014af15  indicators/precisao/feeds.ts
+0e4a3974efe13262094fe05a238a99fc0cec8c23e8fa139ca7b7c8306f971770  indicators/precisao/medir.ts
+# precisao-v1: versão 1 das definições e do código da medição do relatório de precisão (contagem de versões: 1).
+# Critério: harness/rounds/r5/criterio-lupa.md. Os quatro arquivos acima são privados (D36): definições (lista
+# fechada de linhas, regra de saída, bases, custos, período, amostra mínima, reamostragem) e o código que mede.
+# Nenhum número foi rodado: o script recusa rodar enquanto este arquivo não estiver commitado e no remoto, recusa
+# candle fora do período declarado e recusa rodar duas vezes a mesma versão. Teste do encanamento só com dado inventado.
+#
+# Testemunha (não travada pelo teste): o código do indicador e da tela de onde saem os sinais, como estava
+# quando as definições foram escritas. Os sinais são medidos como estão; estes arquivos não foram alterados para a medição.
+# f48c0519150611a514d7e6e6667bfc8e4ff8a5e40b657f46d75415a416744ee8  indicators/src/web.ts
+# 38f16fb244fb715985bce79a87ceaf23b587ab1eea9f3eba2689363910b5d2b7  indicators/src/sigmaflow.ts
+# 297526b9587c07d9aaade192453e61534d56350fbcddad9780691d65b7099ba1  indicators/src/vtx.ts
+# 8a83ec42b900170234db1312b77965de059878f4aeb74601fe2cc791d6e7c7f3  indicators/src/candle.ts
+# fdcdffc1840a7426901edd7c8a384622bf003658895d42ded3fd69e6a1954f99  indicators/src/levels.ts
+# 5aaad58abff3f517ef6d319c765aa0f26a39a5f91f6eb70b426c65e1f30ffd43  indicators/src/phrases.ts
+# 3929270a3e4a7e8690c21355621dc6ff490e77614b411be678ee0f4d0709d074  indicators/src/hours.ts
+# 110287031723bd3b9d38baef49e56384afc7fcc8bce038c67e11617d32108184  indicators/src/reader.ts
+# a2fcb53c2573aec7941aa58375c03c0910b729985c4cd5844b359ccab61b99a5  indicators/src/reader-rule.ts
+# a5dcbad1b67881994f598cb126e91259ea4f6ddd6f32dc2f98a8ecdadcf34db4  indicators/src/reader-params.ts
+# caedd0c130cfaa9a44eaa77273dc34c38b7ed7cc58c0bd1f89315515aca8b558  indicators/src/reader-thresholds.ts
+# f80e426bcd0438f11208daa078227f4577f444de0e346d8fd3a263a15e14596a  indicators/src/reader-on.ts
+# fe551a20372f0bd14c6299c88b222d0fd6760c6d5670562980620ea849a86068  indicators/src/shadow-row.ts
+# 3bc60fa3589e00ed47216866b5b781d4ec7914e519feddbcede68d4a90264f8d  indicators/src/shadow.ts
+# a213524eff397c310c509fcc10045e0d89eec59291c067f355d1307b8df5b87b  indicators/src/shadow-params.ts
+# 155e63579ef63e130215362aa0be136027ae52583e8b24f2e3675a3f5400ed37  indicators/src/shadow-base.ts
+# e7732f9ece03912cd5abdf650737538b343253b0a5722dc0e79e1164e3c51818  indicators/src/shadow-on.ts

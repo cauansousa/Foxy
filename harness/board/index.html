@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel Foxy</title>
+<style>
+:root{--bg:#f6f5f2;--card:#fff;--ink:#1d1d1f;--muted:#6b6b70;--line:#e4e2dc;--accent:#d9622b;--ok:#2f8f5b;--warn:#c08a00;--bad:#c23b3b;--busy:#2f6fd0}
+@media (prefers-color-scheme:dark){:root{--bg:#141416;--card:#1e1e21;--ink:#ececee;--muted:#9a9aa1;--line:#2e2e33;--accent:#f0824a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:2}
+header h1{font-size:17px;margin:0}
+header .dot{width:9px;height:9px;border-radius:50%;background:var(--ok)}
+header .sync{color:var(--muted);font-size:12px;margin-left:auto}
+main{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px;padding:16px 20px;max-width:1500px;margin:0 auto}
+@media (max-width:900px){main{grid-template-columns:1fr;padding:12px 16px}}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:16px}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 10px;display:flex;align-items:center;gap:8px}
+h2 .count{background:var(--accent);color:#fff;border-radius:10px;padding:0 7px;font-size:11px}
+.muted{color:var(--muted)}
+.agents{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.agent{border:1px solid var(--line);border-radius:8px;padding:10px}
+.agent .top{display:flex;align-items:center;gap:8px}
+.agent .st{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.agent .st.busy{background:var(--busy);animation:p 1.2s infinite}
+.agent .st.idle{background:var(--ok)}
+@keyframes p{50%{opacity:.3}}
+.agent b{font-size:14px}.agent .role{font-size:12px;color:var(--muted);margin-left:auto}
+.agent pre{margin:8px 0 0;font:11px/1.35 ui-monospace,Menlo,monospace;color:var(--muted);white-space:pre-wrap;word-break:break-word;max-height:110px;overflow:auto}
+.decision{border-left:3px solid var(--accent);padding:8px 10px;margin-bottom:10px;background:color-mix(in srgb,var(--accent) 6%,transparent);border-radius:0 6px 6px 0}
+.decision .q{font-weight:600}
+.decision .meta{font-size:12px;color:var(--muted)}
+.decision textarea{width:100%;margin-top:6px;min-height:38px;border:1px solid var(--line);border-radius:6px;padding:6px;background:var(--bg);color:var(--ink);font:inherit}
+.decision .btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px;padding:5px 10px;font:inherit;font-size:13px;cursor:pointer}
+button:hover{border-color:var(--ink)}
+button.ok{background:var(--ok);color:#fff;border-color:var(--ok)}
+button.bad{color:var(--bad)}
+.kanban{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media (max-width:700px){.kanban{grid-template-columns:1fr 1fr}}
+.col{background:var(--bg);border-radius:8px;padding:8px;min-height:80px}
+.col h3{font-size:12px;margin:0 0 8px;color:var(--muted);text-transform:uppercase}
+.task{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px 8px;margin-bottom:6px;font-size:13px}
+.task .meta{font-size:11px;color:var(--muted);margin-top:3px}
+.task .note{font-size:12px;margin-top:3px}
+.task .mv{display:flex;gap:4px;margin-top:5px;flex-wrap:wrap}
+.task .mv button{padding:1px 6px;font-size:11px}
+form.add{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+form.add input,form.add select{border:1px solid var(--line);border-radius:6px;padding:5px 8px;background:var(--bg);color:var(--ink);font:inherit}
+form.add input[name=title]{flex:1;min-width:180px}
+.note h3,.note h4,.note h5{margin:6px 0;font-size:14px}.note p{margin:4px 0}.note ul{margin:4px 0;padding-left:18px}.note li{margin:3px 0}
+code{font:12px ui-monospace,Menlo,monospace;background:var(--bg);padding:0 3px;border-radius:3px}
+.pill{font-size:11px;border-radius:9px;padding:0 7px;border:1px solid var(--line)}
+.s-proposta{color:var(--warn);border-color:var(--warn)}.s-aprovado{color:var(--ok);border-color:var(--ok)}
+.s-em-andamento{color:var(--busy);border-color:var(--busy)}.s-feito{color:var(--muted)}
+.log{font-size:12px;max-height:260px;overflow:auto}
+.log div{padding:3px 0;border-bottom:1px dashed var(--line)}
+.log .w{font-weight:600}
+details summary{cursor:pointer;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<header><span class="dot" id="dot"></span><h1>Foxy — painel do time</h1><span class="sync" id="sync">carregando…</span></header>
+<main>
+  <div>
+    <section><h2>Decisões pendentes <span class="count" id="dcount">0</span></h2><div id="decisions"></div></section>
+    <section><h2>Agentes</h2><div class="agents" id="agents"></div></section>
+    <section>
+      <h2>Tarefas</h2>
+      <div class="kanban" id="kanban"></div>
+      <form class="add" id="addtask">
+        <input name="title" placeholder="Nova tarefa…" required>
+        <select name="owner" id="owners"><option value="">dono…</option></select>
+        <input name="milestone" placeholder="M1" size="4">
+        <button>Adicionar</button>
+      </form>
+    </section>
+  </div>
+  <div>
+    <section><h2>Roadmap <span class="muted" style="text-transform:none;letter-spacing:0">nota do Maestri</span></h2><div class="note" id="roadmap"></div></section>
+    <section><h2>Decisões tomadas</h2><div class="note" id="decided"></div>
+      <details style="margin-top:8px"><summary>Respondidas no painel</summary><div id="answered" class="log"></div></details></section>
+    <section><h2>Atividade</h2><div class="log" id="log"></div></section>
+  </div>
+</main>
+<script>
+const COLS=[["todo","A fazer"],["doing","Fazendo"],["review","Revisão"],["done","Feito"]];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const post=(u,b)=>fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(r=>r.json());
+
+function render(s){
+  // não atropela quem está digitando uma resposta
+  const typing=document.activeElement&&document.activeElement.closest("#decisions");
+  const pend=s.decisions.filter(d=>d.status==="pendente");
+  document.getElementById("dcount").textContent=pend.length;
+  if(!typing) document.getElementById("decisions").innerHTML=pend.length?pend.map(d=>`
+    <div class="decision" data-id="${d.id}">
+      <div class="q">D${d.id}. ${esc(d.question)}</div>
+      <div class="meta">pedido por ${esc(d.by)} · ${esc(d.created)}</div>
+      ${d.context?`<div style="margin-top:4px">${esc(d.context)}</div>`:""}
+      ${d.options.length?`<div class="meta" style="margin-top:4px">Opções: ${d.options.map(esc).join(" · ")}</div>`:""}
+      <textarea placeholder="Sua resposta ou comentário (opcional)"></textarea>
+      <div class="btns">
+        <button class="ok" data-v="aprovado">Aprovar</button>
+        <button data-v="resposta">Responder</button>
+        <button class="bad" data-v="recusado">Recusar</button>
+      </div>
+    </div>`).join(""):'<p class="muted">Nada esperando por você.</p>';
+
+  document.getElementById("agents").innerHTML=s.agents.length?s.agents.map(a=>`
+    <div class="agent"><div class="top"><span class="st ${a.busy?"busy":a.busy===false?"idle":""}"></span>
+      <b>${esc(a.name)}</b><span class="role">${a.busy?"trabalhando":a.busy===false?"livre":"?"} · ${esc(a.role.replace("Foxy ",""))}</span></div>
+      <pre>${esc(a.tail)}</pre></div>`).join(""):'<p class="muted">Nenhum agente visível (o painel precisa rodar dentro do Maestri).</p>';
+
+  const sel=document.getElementById("owners"),cur=sel.value;
+  sel.innerHTML='<option value="">dono…</option><option>Cauan</option>'+s.agents.map(a=>`<option>${esc(a.name)}</option>`).join("");
+  sel.value=cur;
+
+  document.getElementById("kanban").innerHTML=COLS.map(([k,label])=>{
+    const ts=s.tasks.filter(t=>t.status===k);
+    return `<div class="col"><h3>${label} · ${ts.length}</h3>${ts.map(t=>`
+      <div class="task"><div>#${t.id} ${esc(t.title)}</div>
+        <div class="meta">${esc(t.owner)}${t.milestone?" · "+esc(t.milestone):""} · ${esc(t.updated)}</div>
+        ${t.note?`<div class="note">${esc(t.note)}</div>`:""}
+        <div class="mv">${COLS.filter(c=>c[0]!==k).map(c=>`<button data-t="${t.id}" data-s="${c[0]}">→ ${c[1]}</button>`).join("")}
+          <button class="bad" data-t="${t.id}" data-s="delete">×</button></div></div>`).join("")}</div>`}).join("");
+
+  document.getElementById("roadmap").innerHTML=s.roadmap_html;
+  document.getElementById("decided").innerHTML=s.decided_html;
+  const done=s.decisions.filter(d=>d.status!=="pendente");
+  document.getElementById("answered").innerHTML=done.length?done.map(d=>`<div><span class="w">D${d.id} ${esc(d.status)}</span> ${esc(d.question)}${d.answer?" — "+esc(d.answer):""}</div>`).join(""):'<span class="muted">nenhuma</span>';
+  document.getElementById("log").innerHTML=s.log.length?s.log.slice(0,80).map(l=>`<div><span class="muted">${esc(l.at)}</span> <span class="w">${esc(l.by)}</span> ${esc(l.text)}</div>`).join(""):'<span class="muted">sem atividade ainda</span>';
+}
+
+async function refresh(){
+  try{
+    const s=await fetch("/api/state").then(r=>r.json());
+    render(s);
+    document.getElementById("sync").textContent="atualizado "+new Date().toLocaleTimeString("pt-BR");
+    document.getElementById("dot").style.background="var(--ok)";
+  }catch(e){
+    document.getElementById("sync").textContent="sem conexão com o servidor";
+    document.getElementById("dot").style.background="var(--bad)";
+  }
+}
+
+document.addEventListener("click",async e=>{
+  const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.v){
+    const card=b.closest(".decision");
+    const r=await post("/api/decision/answer",{id:+card.dataset.id,verdict:b.dataset.v,answer:card.querySelector("textarea").value});
+    if(r.error)alert(r.error);
+    else if(b.dataset.v==="aprovado"&&r.recorded_in_note===false)alert("Aprovado no painel, mas não consegui escrever na nota Decisões do Maestri.");
+    document.activeElement.blur();refresh();
+  }else if(b.dataset.t){
+    if(b.dataset.s==="delete"&&!confirm("Remover a tarefa #"+b.dataset.t+"?"))return;
+    await post("/api/task/move",{id:+b.dataset.t,status:b.dataset.s});refresh();
+  }
+});
+document.getElementById("addtask").addEventListener("submit",async e=>{
+  e.preventDefault();const f=new FormData(e.target);
+  const r=await post("/api/task",Object.fromEntries(f));if(r.error)return alert(r.error);
+  e.target.title.value="";refresh();
+});
+refresh();setInterval(refresh,5000);
+</script>
+</body>
+</html>
