@@ -98,3 +98,11 @@ As outras cinco (espelho geométrico, limite no fim do dia do indicador, metades
 - As 24 linhas sozinhas, com correção por 192, têm intervalo grosso pela reamostragem. São secundárias; basta dizer.
 
 **Testemunha (hashes do que eu li; mudam com E1 a E3):** definições `47d055bd…`, biblioteca `5f74d0a6…`, medição `300ea538…`.
+
+### Reconferência das definições do M8.2 (#86), 07/dez: **ok, pode gravar o hash**
+- **E1 atendido:** a escolha grava se o par vai ou não à confirmação (expectativa com custo, em % do preço, acima de zero na escolha). Sem isso o script da confirmação recusa, e a escolha avisa que o período antigo não é baixado.
+- **E2 atendido:** o limite vai até o fim do dia do indicador; buraco no caminho descarta o caso; saída por tempo só vale se o dia terminou de fato na série.
+- **E3 atendido:** a confirmação exige a linha do arquivo de escolha, pelo nome, no arquivo de hash da escolha.
+- 17 testes em dado inventado passam. Nenhum resultado e nenhuma pasta do período antigo existem.
+- **Testemunha do que eu aprovei:** definições `fb8b1d6d…`, biblioteca `8bc59bfd…`, medição `aa105161…`.
+- Ordem que eu vou conferir depois: hash no remoto, uma rodada de escolha, hash da escolha no remoto (se houver), só então o download do período antigo.

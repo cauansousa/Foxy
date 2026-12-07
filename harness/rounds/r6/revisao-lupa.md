@@ -118,8 +118,9 @@ Lupa, 07/dez/2026. Só este arquivo foi escrito. Sem fórmula, sem parâmetro do
 - Layout e tela do mapa, juntos (um depende do outro): `web/src/chart/ChartPage.tsx`, `CandleChart.tsx`, `LevelsPanel.tsx`, `LiquidityPanel.tsx`, `OverlayPanel.tsx`, `VolumePanel.tsx`, `chart.css`, `Fold.tsx`, `HeatView.tsx`, `useHeat.ts`; `web/src/heat/` (os seis arquivos); `web/build/heatFiles.ts`, `heatFiles.test.ts`; `web/vite.config.ts`, `web/src/vite-env.d.ts`, `web/README.md`
 
 **Ainda não**
-- `harness/rounds/m7-3-mapa.sha256` e `m7-3-mapa-estimado.md`: esperam V1 a V3 e meu ok.
-- O hash do M8.2: espera E1 a E3 e meu ok.
+- `harness/rounds/m7-3-mapa.sha256` e `m7-3-mapa-estimado.md`: **atualização do mesmo dia:** V1 a V3 entraram e eu dei ok (ver `criterio-lupa.md`). Podem ir assim que o Pavio gravar o arquivo de hash com os cinco arquivos da versão 2; conferir que os hashes são os da minha testemunha.
+- O hash do M8.2: **atualização do mesmo dia:** E1 a E3 entraram e eu dei ok (ver `r5/m82-critica-lupa.md`). Pode ir assim que o Pavio gravar o arquivo.
+- O hash da conferência do mapa (#91): espera F1, F2, a medida do Tick e a minha leitura do código.
 - `harness/rounds/r5/dados-tick.md`: depois da linha do 78.1.
 
 **Nunca:** `indicators/`, `d9/`, prints com dado real, e as pastas `data/` dos gravadores.

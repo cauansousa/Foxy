@@ -114,3 +114,34 @@ Se o método do Claude Code difere do travado em 04/dez (não li a comparação;
 ### Registro (07/dez, depois): linhas reais vistas pelo Pavio e estado de V1 a V3
 - O Pavio declarou que, ao conferir o formato da lista do Tick, viu na tela quatro linhas reais de entrada (ordem de grandeza dos contratos em aberto e do preço dos futuros), depois de ter escrito e me mandado os parâmetros. **Conferi:** o arquivo de parâmetros da série tem hoje o mesmo hash que eu anotei quando o li (`3332c86a…`), e o núcleo segue com o hash de 04/dez. Nenhum parâmetro mudou depois de ele ver. O piso da zona é fração dos contratos em aberto, não valor absoluto, então a ordem de grandeza vista não o informa. **Sem efeito; fica registrado.**
 - **V1, V2 e V3 ainda não estão no código** (reli a grade e o gerador: mudaram só os nomes para a tela). O veredito continua "ainda não" até entrarem. O limite de atraso (V3) deve sair da medida do Tick, não das quatro linhas vistas.
+
+### Reconferência da versão 2 do mapa (#74), 07/dez: **ok, pode gravar o hash**
+- **V1 atendido:** o gerador grava a origem na primeira rodada e recusa rodar se a chave apontar outra origem ou outra versão. A origem entra como comentário no arquivo de hash no commit que liga a chave (isso eu confiro nesse commit).
+- **V2 atendido:** a grade leva o instante de fechamento da última coluna; a tela (#90) já esvazia o painel quando ele fica velho.
+- **V3 atendido de outro jeito, e melhor:** o limite saiu de dentro do mapa. A coluna guarda o atraso medido e não julga; o limite passa a morar nas definições da conferência, que só recebem hash depois da medida do Tick. O hash do mapa fica sem número não medido.
+- Também entraram: trava contra duas execuções, o limite do buraco não repreenchido declarado, e a regra de não apagar a pasta de saída.
+- Núcleo e parâmetros da série com os mesmos hashes de antes. 42 testes em dado inventado passam (mapa e M8.2 juntos).
+- **Testemunha do que eu aprovei:** parâmetros `f920d57f…`, núcleo `51983b9b…`, série-parâmetros `3332c86a…`, série `0fa96781…`, gerador `04971d94…`.
+- Continua valendo: chave desligada até o hash estar no remoto; nenhum dado real passou.
+
+### Conferência do mapa (#91): leitura das definições, antes do hash (07/dez)
+**Veredito: definições no caminho certo; duas mudanças antes do hash (F1 e F2). Não li ainda o código (`conferencia.ts`, `conferir.ts`); leio antes do hash, que de todo modo espera a medida do Tick.**
+
+**As seis escolhas dele:**
+1. **Buraco do fluxo tira o dia só da P2: aceito.** A P1 usa só preço, que se repreenche. Condição: F2.
+2. **"Mesmo movimento" = mesmo dia e mesmo lado: aceito, com F1.**
+3. **Liquidação atribuída à faixa pelo preço médio de execução: aceito.**
+4. **Cada dia avaliado uma vez, congelamento copiado e não relido: aceito.** É o que eu pedi.
+5. **Desfecho pelo candle negociado dos futuros: aceito.**
+6. **Dia sem zona intensa é dia válido com zero zonas: aceito.**
+
+**Base da P1 pela média das duas posições vizinhas quando não há faixa livre na mesma posição: aceito.** O argumento fecha: a chance de alcance cai cada vez mais devagar com a distância, então a média das duas vizinhas fica igual ou acima da taxa verdadeira, e o erro joga contra o mapa. Nunca uma vizinha só: certo.
+
+**O que muda antes do hash:**
+- **F1 (segura): a base da P2 tem o mesmo problema de distância que a P1 resolveu.** Hoje a base são todas as faixas não marcadas tocadas no dia, do mesmo lado. Quando uma zona é tocada, todas as faixas mais perto do preço também foram; as mais longe, só às vezes. A base fica feita quase só de faixas mais próximas do ponto de partida. Cenário: liquidação cresce quanto mais longe o preço vai no dia, com ou sem mapa; a zona "ganha" da base só por estar mais longe. **Pedido:** mesma regra da P1: base pelas vizinhas simétricas (uma de cada lado, as duas tocadas e não marcadas), nunca só as de mais perto. Zona sem as duas fica fora e é contada.
+- **F2 (segura): a P2 precisa de amostra mínima própria.** Como ela conta menos dias que a P1, pode chegar a um ponto fixo com um punhado de zonas. **Régua, fixada agora:** a P2 só tem veredito num ponto se tiver pelo menos 30 dias com fluxo inteiro e 100 zonas tocadas com base. Abaixo disso, "P2: sem amostra" naquele ponto. Não muda os pontos, que continuam contados pela P1.
+
+**Detalhes (ele decide antes do hash):**
+- A exclusão por "coluna faltando ou atrasada nas 24 h anteriores" é mais dura do que o critério pede: dado que chegou atrasado, mas antes do congelamento, já está na coluna do congelamento. É o lado conservador, custa só amostra; se as exclusões encostarem em 20%, é o primeiro lugar a olhar, e mexer depois é versão nova.
+- **O que a vitória da P1 prova:** que a zona intensa é alcançada mais do que uma faixa qualquer à mesma distância. Não prova o motivo. As zonas nascem de onde o preço esteve, então parte do efeito pode ser só "o preço andou nessa direção há pouco". A faixa espelhada, que ele já pôs como secundária, ajuda a ler isso. Dizer junto do resultado.
+- O limite de atraso segue provisório; sem hash antes da medida, como ele escreveu.

@@ -35,3 +35,9 @@ A versão 1 nunca foi commitada nem usada. O que mudou:
 - O início do registro só pode ser depois de o gravador de derivativos anotar a hora de chegada.
 - A dizer junto do placar: com este evento a base fica perto de metade; ganhar dela é ganhar de cara ou coroa ajustado. É a comparação honesta, não uma régua difícil.
 - Nunca rodou com dado real; os primeiros dias devem ser lidos como teste do encanamento.
+
+## Registro ligado (07/12/2026)
+- Hash da versão 2 commitado e no remoto em afd3d44; revisão da Lupa em `harness/rounds/r6/revisao-lupa.md` (#70 pronta).
+- Registro ligado em 07/12/2026; só contam episódios que começam a partir das 15:00 UTC desse dia. Placar zerado: 0 de 100.
+- Nada da sombra aparece na tela. O placar só fica visível com 100 episódios em 30 dias, pela régua de `r4/sombra-lupa.md`.
+- A dizer quando o placar aparecer: as variáveis da sombra vêm do livro e da curva; o mapa de liquidações só entra como versão nova, depois da conferência dele, com placar zerado.

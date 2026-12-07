@@ -26,3 +26,9 @@ Alvo por liquidez, saída parcial, WIN e WDO, o trecho reservado (jun a nov/2026
 
 ## Limites
 No bitcoin mede o nosso porte sobre o preço da Binance, com a virada do dia inferida. O período antigo é mais velho que o de hoje e também só abre uma vez. A base espelhada responde se a direção do sinal vale algo com esta saída, não se o instante vale.
+
+## Resultado da etapa de escolha (07/12/2026) — sem números (D36)
+- Rodada única, depois do hash no remoto (0e9bc2d), sem ajuste.
+- **Nenhuma regra ganhou na escolha.** Com custo, todas ficaram negativas; antes do custo, todas ficaram no zero; a direção dos sinais não se separou da moeda.
+- Pela porta escrita antes, **não há confirmação e o período anterior a 2022 não foi baixado.** Ele continua fechado.
+- Relatório completo, privado: `indicators/m82/relatorio-m82.md`. Aguarda a revisão da Lupa antes de ir ao Cauan, por caminho privado.

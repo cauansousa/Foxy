@@ -84,3 +84,14 @@ Pedidos: no máximo um por segundo por bolsa; em regime, 2 séries por bolsa a c
 
 Não conferido: os limites oficiais de pedidos de Bybit e OKX (uso muito abaixo de qualquer um plausível); se o ponto de contratos em aberto de Bybit e OKX é a foto no instante do rótulo (na Binance conferi contra a leitura de 1 min, com 11 pontos); recusa real de qualquer das três.
 - `series.py delay <bolsa>`: atraso entre o fechamento do intervalo e a chegada, só das linhas ao vivo (as que chegaram sozinhas na rodada).
+
+## Entrega ao gerador do mapa (`feed.py`)
+
+`python3 harness/tools/derivatives/feed.py` fica rodando: 3 min depois de cada virada de 5 min grava `data/series/liqmap-in.json` (lista da Binance dos últimos 2 dias, troca atômica) e chama `node liqmap/gerar.ts --entrada <arquivo>` a partir de `indicators/`. Só encanamento; recusa do gerador vai para o log e a rodada seguinte tenta de novo. `--once` roda uma vez e devolve o código de saída do gerador.
+
+Entrada sugerida no `harness/autostart.sh` (quem instala é o Maestro):
+
+```
+plist com.foxy.liqmap "$REPO" "" \
+  /opt/homebrew/bin/python3 harness/tools/derivatives/feed.py
+```

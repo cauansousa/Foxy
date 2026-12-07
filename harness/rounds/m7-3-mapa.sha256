@@ -11,3 +11,5 @@ f920d57f0d99385a2887a973ed70d4b1079b0f18dcdb689d4932f4b6c2ec450a  indicators/src
 # Conferido pela Lupa antes deste hash (mesmo arquivo, "Reconferência da versão 2 do mapa").
 # A chave e a origem ficam fora do hash; a origem entra aqui, como comentário, no commit que ligar a chave.
 # A conferência (#91) tem definições e hash próprios, antes do primeiro congelamento contado.
+# Chave ligada em 07/12/2026, depois do commit 0e9bc2d. Origem do mapa: 1794096000000 (08/11/2026 00:00 UTC),
+# gravada pelo gerador na primeira rodada; se a chave apontar outra, ele recusa rodar. Mudar a origem é versão nova.

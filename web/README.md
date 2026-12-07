@@ -152,6 +152,11 @@ picked. `src/heat/` holds the generic format (`types.ts`), a strict reader and t
   server hands them over at `/mapa-dados/<window>.json` (`build/heatFiles.ts`, serve only, those three
   names only). Asked once a minute.
 - Switch: `VITE_HEAT=1` in `web/.env.local`. Without it the view is not offered.
+- The files run to megabytes; the dev server sends them gzipped.
+- Vertical axis: the prices travelled in the window plus a reach chosen on the page (±3% to ±20%, or
+  everything painted). The colour scale does not follow it: full strength is the largest cell of the grid.
+- `asOf` (optional, ms): once it is 15 minutes old the levels and sums are no longer read out; the picture
+  and the lines about the data stay.
 - `/grafico?mapa=inventado` shows the view with invented numbers (`src/heat/fake.ts`), labelled as such, to
   work on the page without data.
 

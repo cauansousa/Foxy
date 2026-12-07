@@ -126,5 +126,24 @@ class FilesTest(unittest.TestCase):
             self.assertEqual(series.delays("x", d), [(3 * STEP, 80.0, 20.0)])
 
 
+class FeedTest(unittest.TestCase):
+    def test_input_file_is_replaced_whole(self):
+        import json
+        import feed
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "x-px.csv").write_text(f"{STEP},110,90,100,5\n")
+            (Path(d) / "x-oi.csv").write_text(f"{2 * STEP},510,6\n")
+            out = Path(d) / "in.json"
+            out.write_text("velho")
+            old = series.now_ms
+            series.now_ms = lambda: 5 * STEP
+            try:
+                self.assertEqual(feed.write_input(out, 1, "x", d), 1)
+            finally:
+                series.now_ms = old
+            self.assertEqual(json.loads(out.read_text()), [[STEP, 510.0, 110.0, 90.0, 100.0, 6]])
+            self.assertFalse(Path(str(out) + ".tmp").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
