@@ -44,3 +44,43 @@ Toda linha `R` termina com a **hora de chegada** (relógio local, ms) da respost
 
 ## Não testado
 Queda real do fluxo com retomada, 24 h de conexão, troca de dia com compactação ao vivo, resposta a 429 de verdade. Termos de uso dos dados da Binance não lidos: uso local, o dado não sai da máquina.
+
+## Séries de 5 min em três bolsas (`series.py`, rodada 6)
+
+Para o mapa estimado: contratos em aberto e candle dos futuros perpétuos de bitcoin em Binance, Bybit e OKX. Processo separado do `deriv.py`, só leitura, sem chave.
+
+```
+python3 harness/tools/derivatives/series.py record --quiet     # fica rodando; a primeira rodada repreenche 30 dias (~2 min)
+python3 harness/tools/derivatives/series.py record --once      # uma rodada e sai
+python3 harness/tools/derivatives/series.py summary
+python3 harness/tools/derivatives/series.py list binance --days 7   # JSON para quem desenha
+```
+
+Arquivos em `data/series/` (fora do git), uma linha por ponto, em ordem:
+
+| Arquivo | Linha |
+|---|---|
+| `<bolsa>-oi.csv` | `ms, contratos em aberto em BTC, chegada_ms` (foto no instante `ms`) |
+| `<bolsa>-px.csv` | `abertura_ms, máxima, mínima, fechamento, chegada_ms` (só candle fechado) |
+| `okx-oi1h.csv` | como o `-oi`, de hora em hora |
+| `events.csv` | `ms, série, o que falhou` |
+
+`list` (e a função `rows`) devolve uma linha por intervalo fechado de 5 min: `[abertura_ms, contratos em aberto em BTC no fechamento, máxima, mínima, fechamento, chegada_ms]`. Intervalo sem os dois dados não sai: buraco é linha ausente. `chegada_ms` é a hora em que a linha foi baixada; em linha repreenchida ela fica muito depois do fechamento.
+
+Como se cura: toda rodada (uma por minuto, no segundo 20) pede só o que falta desde a última linha, andando para trás até alcançá-la. Se a máquina dormiu, a rodada seguinte repõe o intervalo inteiro, até onde a bolsa guarda. Erro no meio não grava nada daquela série; fica para a rodada seguinte.
+
+Até onde cada bolsa guarda (conferido em 07/dez/2026):
+
+| Série | Para trás |
+|---|---|
+| Binance, contratos em aberto 5 min | 30 dias exatos (pedido mais antigo dá erro) |
+| Bybit, contratos em aberto 5 min | pelo menos desde nov/2020 |
+| OKX, contratos em aberto 5 min | pouco mais de 4 dias |
+| OKX, contratos em aberto 1 hora | pelo menos 49 dias (60 já não vem) |
+| OKX, contratos em aberto 1 dia | mais de 1 ano |
+| Candle de 5 min dos futuros, nas três | anos (conferido 400 dias; Bybit 1.500) |
+
+Pedidos: no máximo um por segundo por bolsa; em regime, 2 séries por bolsa a cada 5 min. Recusa (403, 418, 429) ou erro de rede pausa só aquela bolsa, com espera crescente guardada em `data/series/state-<bolsa>.json`. Na Binance vale também o teto de peso de 600 por minuto (o repreenchimento de 30 dias gastou cerca de 45).
+
+Não conferido: os limites oficiais de pedidos de Bybit e OKX (uso muito abaixo de qualquer um plausível); se o ponto de contratos em aberto de Bybit e OKX é a foto no instante do rótulo (na Binance conferi contra a leitura de 1 min, com 11 pontos); recusa real de qualquer das três.
+- `series.py delay <bolsa>`: atraso entre o fechamento do intervalo e a chegada, só das linhas ao vivo (as que chegaram sozinhas na rodada).

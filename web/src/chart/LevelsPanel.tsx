@@ -22,7 +22,7 @@ function Side({ title, rows, formatPrice }: { title: string; rows: OverlayLevel[
               <th>Nível</th>
               <th>Preço</th>
               <th>Distância</th>
-              <th>Em amplitudes</th>
+              <th>Amplitudes</th>
             </tr>
           </thead>
           <tbody>
@@ -44,26 +44,18 @@ function Side({ title, rows, formatPrice }: { title: string; rows: OverlayLevel[
 }
 
 export function LevelsPanel({ levels, formatPrice }: Props) {
+  if (!levels) return <p className="muted">Sem níveis.</p>;
   return (
-    <section className="panel chart-overlay chart-levels">
-      <h2 className="panel-title">Níveis acima e níveis abaixo</h2>
-      {levels ? (
-        <>
-          <p className="muted num">
-            Distância medida do fechamento do último candle fechado
-            {levels.openTime !== undefined && ` (${formatClock(levels.openTime)})`}
-            {levels.price !== undefined && `: ${formatPrice(levels.price)}`}
-            {levels.dayRange !== undefined && ` · amplitude média de um dia (só dias fechados): ${formatPrice(levels.dayRange)}`}
-            {" · do mais perto ao mais longe"}
-          </p>
-          <div className="chart-overlay-body">
-            <Side title="Níveis acima" rows={levels.above} formatPrice={formatPrice} />
-            <Side title="Níveis abaixo" rows={levels.below} formatPrice={formatPrice} />
-          </div>
-        </>
-      ) : (
-        <p className="muted">Sem níveis.</p>
-      )}
-    </section>
+    <div className="chart-levels">
+      <p className="muted">
+        Distância medida do fechamento do último candle fechado
+        {levels.openTime !== undefined && ` (${formatClock(levels.openTime)})`}
+        {levels.price !== undefined && `: ${formatPrice(levels.price)}`}
+        {levels.dayRange !== undefined && ` · amplitude média de um dia (só dias fechados): ${formatPrice(levels.dayRange)}`}
+        {" · do mais perto ao mais longe"}
+      </p>
+      <Side title="Acima" rows={levels.above} formatPrice={formatPrice} />
+      <Side title="Abaixo" rows={levels.below} formatPrice={formatPrice} />
+    </div>
   );
 }

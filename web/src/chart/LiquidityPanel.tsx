@@ -9,77 +9,76 @@ import type { LiquidityState } from "./useLiquidity";
 
 interface Props {
   on: boolean;
-  onToggle(on: boolean): void;
   /** Quantity (BTC per band) from which a band is painted. */
   floor: number;
   onFloor(floor: number): void;
   liquidity: LiquidityState;
-  hovered: Candle | undefined;
-  hoveredPrice: number | undefined;
 }
 
 const btc = (qty: number) => qty.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const usdt = (price: number) => price.toLocaleString("pt-BR", { maximumFractionDigits: 0 });
 
-export function LiquidityPanel({ on, onToggle, floor, onFloor, liquidity, hovered, hoveredPrice }: Props) {
+/** What the book held at the candle and price under the pointer, as one line; undefined when nothing is pointed at. */
+export function liquidityReading(data: LiquidityState["data"], hovered: Candle | undefined, hoveredPrice: number | undefined): string | undefined {
+  if (!data || !hovered || hoveredPrice === undefined) return undefined;
+  const column = data.columns.find((c) => c.openTime === hovered.openTime);
+  const reading = column ? readBand(column, data.band, hoveredPrice) : undefined;
+  return reading
+    ? `Livro ${usdt(reading.price)}–${usdt(reading.price + data.band)}: compra ${btc(reading.bid)} · venda ${btc(reading.ask)} BTC${column && column.coverage < 1 ? ` · gravado ${Math.round(column.coverage * 100)}% do candle` : ""}`
+    : `Livro ${usdt(hoveredPrice)}: sem dado`;
+}
+
+export function LiquidityPanel({ on, floor, onFloor, liquidity }: Props) {
   const data = liquidity.data;
   const shown = liquidity.shown;
   const first = data?.columns[0];
   const last = data?.columns[data.columns.length - 1];
-  const column = hovered && data ? data.columns.find((c) => c.openTime === hovered.openTime) : undefined;
-  const reading = column && data && hoveredPrice !== undefined ? readBand(column, data.band, hoveredPrice) : undefined;
 
   return (
-    <section className="panel chart-liquidity">
-      <label className="chart-liquidity-switch">
-        <input type="checkbox" checked={on} onChange={(e) => onToggle(e.target.checked)} />
-        <span className="panel-title">Liquidez do livro (spot)</span>
+    <div className="chart-set">
+      {!on && <p className="muted">Camada desligada.</p>}
+      {on && liquidity.status === "loading" && <p className="muted">Carregando…</p>}
+      {on && liquidity.status === "unavailable" && <p className="chart-liquidity-off">Servidor do livro não respondeu{data ? "; mostrando o que já foi carregado" : ""}.</p>}
+      <label className="chart-set-row">
+        <span>Piso (pinta a partir de)</span>
+        <select value={floor} onChange={(e) => onFloor(Number(e.target.value))} aria-label="Piso em BTC por faixa">
+          {FLOORS.map((f) => (
+            <option key={f} value={f}>
+              {f} BTC
+            </option>
+          ))}
+        </select>
       </label>
-      {on && liquidity.status === "loading" && <span className="muted">Carregando…</span>}
-      {on && liquidity.status === "unavailable" && <span className="chart-liquidity-off">Servidor do livro não respondeu{data ? "; mostrando o que já foi carregado" : ""}.</span>}
+      <div className="chart-set-row">
+        <span>Compra</span>
+        <span className="chart-liquidity-ramp" aria-hidden="true">
+          {BID_COLORS.map((c) => (
+            <i key={c} style={{ background: c }} />
+          ))}
+        </span>
+      </div>
+      <div className="chart-set-row">
+        <span>Venda</span>
+        <span className="chart-liquidity-ramp" aria-hidden="true">
+          {ASK_COLORS.map((c) => (
+            <i key={c} style={{ background: c }} />
+          ))}
+        </span>
+      </div>
       {on && shown && data && (
         <>
-          <span className="chart-liquidity-scale num">
-            Piso
-            <select value={floor} onChange={(e) => onFloor(Number(e.target.value))} aria-label="Piso em BTC por faixa">
-              {FLOORS.map((f) => (
-                <option key={f} value={f}>
-                  {f} BTC
-                </option>
-              ))}
-            </select>
-            compra
-            <span className="chart-liquidity-ramp" aria-hidden="true">
-              {BID_COLORS.map((c) => (
-                <i key={c} style={{ background: c }} />
-              ))}
-            </span>
-            venda
-            <span className="chart-liquidity-ramp" aria-hidden="true">
-              {ASK_COLORS.map((c) => (
-                <i key={c} style={{ background: c }} />
-              ))}
-            </span>
-            ≥ {btc(HEAT_SPAN * floor)} BTC por faixa de {usdt(data.band)} USDT (média no candle) · barra cheia na borda direita = {btc(NOW_SPAN * floor)} BTC
-          </span>
-          <span className="chart-liquidity-key">Traço = ordens paradas no livro naquele preço; comprimento = por quantos candles seguidos a média passou do piso; mais forte = mais BTC.</span>
+          <p className="muted">
+            Cor mais forte ≥ {btc(HEAT_SPAN * floor)} BTC por faixa de {usdt(data.band)} USDT (média no candle). Barra cheia na borda direita = {btc(NOW_SPAN * floor)} BTC.
+          </p>
+          <p className="muted">Traço = ordens paradas naquele preço; comprimento = por quantos candles seguidos a média passou do piso.</p>
           {first && last && (
-            <span className="muted num">
+            <p className="muted">
               Gravado de {formatDateTime(first.openTime)} a {formatClock(last.openTime)} · {data.columns.length} candles
-            </span>
+            </p>
           )}
-          <span className="num">
-            {data.now ? `Agora (${formatClock(data.now.t)}): livro conhecido de ${usdt(data.now.from)} a ${usdt(data.now.to)}` : "Agora: sem livro recente"}
-          </span>
-          {hovered && hoveredPrice !== undefined && (
-            <span className="num">
-              {reading
-                ? `${formatClock(hovered.openTime)} · ${usdt(reading.price)}–${usdt(reading.price + data.band)}: compra ${btc(reading.bid)} BTC, venda ${btc(reading.ask)} BTC${column && column.coverage < 1 ? ` · gravado ${Math.round(column.coverage * 100)}% do candle` : ""}`
-                : `${formatClock(hovered.openTime)} · ${usdt(hoveredPrice)}: sem dado do livro`}
-            </span>
-          )}
+          <p>{data.now ? `Agora (${formatClock(data.now.t)}): livro conhecido de ${usdt(data.now.from)} a ${usdt(data.now.to)}` : "Agora: sem livro recente"}</p>
         </>
       )}
-    </section>
+    </div>
   );
 }

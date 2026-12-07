@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
+import { heatFiles } from "./build/heatFiles.ts";
 import { indicatorGuard } from "./build/indicatorGuard.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -54,7 +55,7 @@ function devDeployments(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [indicatorGuard(indicatorsDir, here), react(), devDeployments()],
+  plugins: [indicatorGuard(indicatorsDir, here), react(), devDeployments(), heatFiles(path.resolve(indicatorsDir, "liqmap-out"))],
   resolve: {
     alias: { "@shared": path.resolve(repoRoot, "shared/src/index.ts") },
   },

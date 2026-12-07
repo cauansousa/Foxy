@@ -129,6 +129,32 @@ What to know:
   10 min slow: the closed candles are the same in all three.
 - Out of scope here: other symbols or intervals, a candle database, B3 assets.
 
+### Page layout (phone first)
+
+One top line (back, symbol, candle interval, feed state), a summary line (price and the first reader block as
+the module sent it; the page picks nothing), the chart, a
+row of layer switches (book, volume, lines, marks) and panels that start closed and remember what was left
+open (`Fold.tsx`, keys `foxy.chart.fold.*`). A closed panel shows its state on its line (indicator failed,
+server did not answer, late), so a failure is never hidden by a fold. On wide screens the panels sit in a column beside the chart and
+the page itself does not scroll. Up to 640 px the chart drops the names written over the candles: lines keep
+the coloured price on the axis and marks keep the arrow; the names are in the panels and in the corner
+legend when a candle is touched. Sizes, spaces and the touch target are variables at the top of `chart.css`.
+
+### Time-and-price grid view (local dev server only, off by default)
+
+A second view of the page ("Mapa"): a grid of values over time and price, drawn on a canvas in two colours
+(above the price, below it), strength relative to the largest cell of the window, a floor chosen on the
+page, the data's own price as a line, and panels with the sums of each side and the levels the source
+picked. `src/heat/` holds the generic format (`types.ts`), a strict reader and the drawing plan; nothing in
+`web/` knows how the values are computed. Names, unit and the lines about the data are shown as they come.
+
+- Source: one JSON file per window (`24h`, `3d`, `7d`) written by another process outside git; the dev
+  server hands them over at `/mapa-dados/<window>.json` (`build/heatFiles.ts`, serve only, those three
+  names only). Asked once a minute.
+- Switch: `VITE_HEAT=1` in `web/.env.local`. Without it the view is not offered.
+- `/grafico?mapa=inventado` shows the view with invented numbers (`src/heat/fake.ts`), labelled as such, to
+  work on the page without data.
+
 ### Order-book liquidity under the candles (local only)
 
 `harness/tools/orderbook/book.py` records the BTCUSDT spot book on this machine and serves it on

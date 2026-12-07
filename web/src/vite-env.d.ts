@@ -11,6 +11,8 @@ interface ImportMetaEnv {
   readonly VITE_CHART?: string;
   /** Private indicators over the chart: dev server only, and only when "1". Ignored by builds. */
   readonly VITE_INDICATORS?: string;
+  /** Time-and-price grid view on the chart page, read from files on this machine: dev server only, and only when "1". */
+  readonly VITE_HEAT?: string;
   /** Optional block-explorer base URL for chains the app has no built-in definition for. */
   readonly VITE_EXPLORER_URL?: string;
 }

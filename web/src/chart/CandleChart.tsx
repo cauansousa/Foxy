@@ -29,11 +29,13 @@ interface Props {
   /** Recorded order book painted under the candles; undefined = none. */
   liquidity?: LiquidityShown;
   volume?: VolumeShown;
+  /** Narrow screen: lines keep only the coloured price on the axis and marks only the arrow; the names are in the panels and on the legend. */
+  compact?: boolean;
   /** The candle and the price under the pointer, or undefined when the pointer leaves the chart. */
   onHover(candle: Candle | undefined, price: number | undefined): void;
 }
 
-export function CandleChart({ candles, interval, priceDecimals, lines = NO_LINES, marks = NO_MARKS, liquidity, volume, onHover }: Props) {
+export function CandleChart({ candles, interval, priceDecimals, lines = NO_LINES, marks = NO_MARKS, liquidity, volume, compact = false, onHover }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi>();
   const series = useRef<ISeriesApi<"Candlestick">>();
@@ -121,13 +123,13 @@ export function CandleChart({ candles, interval, priceDecimals, lines = NO_LINES
     if (!s) return;
     for (const l of priceLines.current) s.removePriceLine(l);
     priceLines.current = lines.map((l) =>
-      s.createPriceLine({ price: l.price, title: l.label, color: SIDE_COLOR[l.side], lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true }),
+      s.createPriceLine({ price: l.price, title: compact ? "" : l.label, color: SIDE_COLOR[l.side], lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true }),
     );
-  }, [lines]);
+  }, [lines, compact]);
 
   useEffect(() => {
-    markers.current?.setMarkers(drawMarks(marks, INTERVAL_MS[interval]).map(toMarker));
-  }, [marks, interval]);
+    markers.current?.setMarkers(drawMarks(marks, INTERVAL_MS[interval], compact ? 0 : undefined).map(toMarker));
+  }, [marks, interval, compact]);
 
   useEffect(() => {
     liquidityLayer.current?.set(liquidity);

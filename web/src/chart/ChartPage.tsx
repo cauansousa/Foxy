@@ -8,15 +8,18 @@ import { hoursAreBehind } from "./daily";
 import { retryDelayMs } from "./draw";
 import "./chart.css";
 import { DEFAULT_FLOOR, FLOORS } from "../liquidity";
-import { LiquidityPanel } from "./LiquidityPanel";
+import { Fold } from "./Fold";
+import { HeatView } from "./HeatView";
+import { heatSource } from "./useHeat";
+import { LiquidityPanel, liquidityReading } from "./LiquidityPanel";
 import { marksAt } from "./marks";
 import { DAY_CUT_UTC_MS, OVERLAY_ENABLED } from "../overlay";
 import { LevelsPanel } from "./LevelsPanel";
 import { useVolume } from "./useVolume";
-import { VolumePanel } from "./VolumePanel";
+import { volumeReading, VolumePanel, WINDOW_NAMES } from "./VolumePanel";
 import { DEFAULT_VOLUME_FULL, VOLUME_FULLS } from "./volumePlan";
 import type { VolumeWindowName } from "../volume";
-import { OverlayPanel } from "./OverlayPanel";
+import { LinesTable, OverlayPanel, stateText } from "./OverlayPanel";
 import { decimalsOf, formatClock, formatCountdown, formatDateTime, formatPrice, formatUtcDay } from "./time";
 import { useCandleFeed } from "./useCandleFeed";
 import { useLiquidity } from "./useLiquidity";
@@ -35,6 +38,36 @@ const LIQUIDITY_FLOOR_KEY = "foxy.chart.liquidity.floor";
 const VOLUME_KEY = "foxy.chart.volume";
 const VOLUME_WINDOW_KEY = "foxy.chart.volume.window";
 const VOLUME_FULL_KEY = "foxy.chart.volume.full";
+const VIEW_KEY = "foxy.chart.view";
+/** The grid view is offered only when it has a source (see useHeat.ts). */
+const HEAT_SOURCE = heatSource(location.search, import.meta.env.DEV, import.meta.env.VITE_HEAT);
+const LINES_KEY = "foxy.chart.lines";
+const MARKS_KEY = "foxy.chart.marks";
+/** Up to this width the chart drops the names written over the candles. */
+const NARROW = "(max-width: 640px)";
+
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() => matchMedia(NARROW).matches);
+  useEffect(() => {
+    const query = matchMedia(NARROW);
+    const on = () => setNarrow(query.matches);
+    query.addEventListener("change", on);
+    return () => query.removeEventListener("change", on);
+  }, []);
+  return narrow;
+}
+
+/** An on/off choice remembered on this device; on unless it was switched off. */
+function useSwitch(key: string): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(() => localStorage.getItem(key) !== "0");
+  return [
+    on,
+    (next) => {
+      localStorage.setItem(key, next ? "1" : "0");
+      setOn(next);
+    },
+  ];
+}
 
 function useNowMs(): number {
   const [now, setNow] = useState(Date.now);
@@ -160,13 +193,23 @@ export default function ChartPage() {
     localStorage.setItem(LIQUIDITY_KEY, on ? "1" : "0");
     setLiquidityOn(on);
   };
+  const [linesOn, setLinesOn] = useSwitch(LINES_KEY);
+  const [marksOn, setMarksOn] = useSwitch(MARKS_KEY);
+  const narrow = useNarrow();
+  const [mapView, setMapViewValue] = useState(() => HEAT_SOURCE !== undefined && localStorage.getItem(VIEW_KEY) === "mapa");
+  const setMapView = (on: boolean) => {
+    localStorage.setItem(VIEW_KEY, on ? "mapa" : "candles");
+    setMapViewValue(on);
+  };
 
   const decimals = meta.data ? decimalsOf(meta.data.tickSize) : 2;
   const price = (v: string) => formatPrice(v, decimals);
+  const priceOf = (v: number) => formatPrice(v.toFixed(decimals), decimals);
   const last = feed.candles[feed.candles.length - 1];
   const shown = hovered ?? last;
   const closedCount = feed.candles.filter((c) => c.closed).length;
   const overlay = useOverlay({ candles: feed.candles, daily: days.data, interval, tickSize: meta.data?.tickSize, hourly: hours.data, recorded: liquidity.data });
+  const view = overlay.view?.kind === "ok" ? overlay.view : undefined;
   // The same arrays until something drawn changes, so the chart is not touched on every tick.
   const { lines, marks } = useMemo(
     () => (overlay.view?.kind === "ok" ? { lines: overlay.view.lines, marks: overlay.view.marks } : { lines: undefined, marks: undefined }),
@@ -174,31 +217,81 @@ export default function ChartPage() {
     [overlay.drawKey],
   );
   const missing = missingOpenTimes(feed.candles, INTERVAL_MS[interval]).length;
+  // Summary line: the first reader block, exactly as the module sent it. Nothing here is picked by the page.
+  const headline = view?.phrases.find((p) => p.block !== undefined);
+  // What a closed panel says on its line: the state when there is one, so a failure is never hidden by a fold.
+  const overlayState = stateText(overlay) ?? (view && feed.status !== "live" ? "Atrasado: leitura do último candle fechado." : undefined);
+  const bookState = !liquidityOn ? "desligado" : liquidity.status === "unavailable" ? "servidor não respondeu" : liquidity.status === "loading" ? "carregando…" : liquidity.data && !liquidity.data.now ? "sem livro recente" : undefined;
+  const volumeState = !volumeOn ? "desligado" : volume.status === "unavailable" ? "servidor não respondeu" : volume.status === "loading" ? "carregando…" : volume.data?.stale ? "atrasado" : undefined;
+  const QUIET = ["desligado", "carregando…", "Carregando o indicador…"];
+  const stateHint = (state: string | undefined, otherwise: string | undefined) => (state === undefined ? otherwise : QUIET.includes(state) ? state : <span className="chart-liquidity-off">{state}</span>);
+  // The line nearest to the pointed price, by name: on a narrow screen the names are not written over the candles.
+  const pointedLine = linesOn && lines && hoveredPrice !== undefined && lines.length > 0 ? lines.reduce((a, l) => (Math.abs(l.price - hoveredPrice) < Math.abs(a.price - hoveredPrice) ? l : a)) : undefined;
+  const bookLine = liquidityOn ? liquidityReading(liquidity.data, hovered, hoveredPrice) : undefined;
+  const volumeLine = volumeOn ? volumeReading(volume.data, volumeWindow, hoveredPrice) : undefined;
+  const hoveredMarks = marks && shown ? marksAt(marks, shown.openTime) : [];
+  const layers: { name: string; on: boolean; set(on: boolean): void }[] = [
+    { name: "Livro", on: liquidityOn, set: toggleLiquidity },
+    { name: "Volume", on: volumeOn, set: toggleVolume },
+    ...(overlay.module === "off"
+      ? []
+      : [
+          { name: "Linhas", on: linesOn, set: setLinesOn },
+          { name: "Marcas", on: marksOn, set: setMarksOn },
+        ]),
+  ];
 
   return (
     <div className="chart-page">
       <header className="chart-head">
-        <div className="chart-title">
-          <strong>{SYMBOL}</strong>
-          <span className="muted">Binance · USDT</span>
-        </div>
-        <div className="chart-intervals" role="group" aria-label="Intervalo do candle">
-          {INTERVALS.map((i) => (
-            <button key={i.value} className={`btn btn-small${i.value === interval ? " chart-interval-on" : ""}`} aria-pressed={i.value === interval} onClick={() => setIntervalValue(i.value)}>
-              {i.label}
+        <a className="chart-back" href="/" aria-label="Voltar para a negociação" title="Voltar para a negociação">
+          ←
+        </a>
+        <strong className="chart-symbol">{SYMBOL}</strong>
+        <span className="muted chart-market">{mapView ? "futuros" : "spot"}</span>
+        {HEAT_SOURCE && (
+          <div className="chart-intervals" role="group" aria-label="O que a tela mostra">
+            <button className={`chart-chip${mapView ? "" : " chart-chip-on"}`} aria-pressed={!mapView} onClick={() => setMapView(false)}>
+              Candles
             </button>
-          ))}
-        </div>
-        <div className={`chart-status chart-status-${feed.status}`} role="status">
+            <button className={`chart-chip${mapView ? " chart-chip-on" : ""}`} aria-pressed={mapView} onClick={() => setMapView(true)}>
+              Mapa
+            </button>
+          </div>
+        )}
+        {!mapView && (
+          <div className="chart-intervals" role="group" aria-label="Intervalo do candle">
+            {INTERVALS.map((i) => (
+              <button key={i.value} className={`chart-chip${i.value === interval ? " chart-chip-on" : ""}`} aria-pressed={i.value === interval} onClick={() => setIntervalValue(i.value)}>
+                {i.label}
+              </button>
+            ))}
+          </div>
+        )}
+        {/* The state of the candle feed says nothing about the grid, which has its own. */}
+        <div className={`chart-status chart-status-${feed.status}`} role="status" hidden={mapView}>
           {feed.status === "loading" && "Carregando…"}
           {feed.status === "live" && "Ao vivo"}
-          {feed.status === "stale" && `Atrasado · último dado às ${feed.lastDataAt === null ? "—" : formatClock(feed.lastDataAt)}`}
+          {feed.status === "stale" && `Atrasado · ${feed.lastDataAt === null ? "—" : formatClock(feed.lastDataAt)}`}
           {feed.status === "no-data" && "Sem dados"}
         </div>
-        <a className="chart-back" href="/">
-          Voltar para a negociação
-        </a>
       </header>
+
+      {mapView && HEAT_SOURCE && <HeatView source={HEAT_SOURCE} formatPrice={priceOf} />}
+
+      {!mapView && (<>
+      <div className="chart-summary">
+        <div className="chart-summary-price num">
+          <strong>{last ? price(last.close) : "—"}</strong>
+          {last && !last.closed && <span className="muted">fecha em {formatCountdown(last.openTime + INTERVAL_MS[interval] - now)}</span>}
+        </div>
+        {headline && (
+          <div className="chart-summary-item">
+            <span className="chart-summary-key">{headline.block}</span>
+            <span>{headline.text}</span>
+          </div>
+        )}
+      </div>
 
       {feed.status === "no-data" && (
         <div className="banner banner-error" role="alert">
@@ -211,50 +304,75 @@ export default function ChartPage() {
         </div>
       )}
 
-      <div className="chart-legend num" aria-live="off">
-        {shown ? (
-          <>
-            <span className="muted">{formatDateTime(shown.openTime)}</span>
-            <span>A {price(shown.open)}</span>
-            <span>Máx {price(shown.high)}</span>
-            <span>Mín {price(shown.low)}</span>
-            <span>F {price(shown.close)}</span>
-            <span className="muted">Vol {Number(shown.volume).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} BTC</span>
-            {shown.closed ? (
-              <span className="muted">fechado</span>
-            ) : (
-              <span className="chart-forming">em formação · fecha em {formatCountdown(shown.openTime + INTERVAL_MS[interval] - now)}</span>
+      <div className="chart-body">
+      <div className="chart-main">
+        <div className="chart-frame">
+          <CandleChart candles={feed.candles} interval={interval} priceDecimals={decimals} lines={linesOn ? lines : undefined} marks={marksOn ? marks : undefined} liquidity={liquidity.shown} volume={volume.shown} compact={narrow}
+            onHover={(candle, price) => {
+              setHovered(candle);
+              setHoveredPrice(price);
+            }} />
+          <div className="chart-legend num" aria-live="off">
+            {shown && (
+              <>
+                <div>
+                  <span className="muted">{formatDateTime(shown.openTime)}</span>
+                  <span>A {price(shown.open)}</span>
+                  <span>Máx {price(shown.high)}</span>
+                  <span>Mín {price(shown.low)}</span>
+                  <span>F {price(shown.close)}</span>
+                  <span className="muted">Vol {Number(shown.volume).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} BTC</span>
+                  {!shown.closed && <span className="chart-forming">em formação</span>}
+                </div>
+                {marksOn && hoveredMarks.length > 0 && <div className="chart-legend-marks">{hoveredMarks.join(" · ")}</div>}
+                {narrow && hovered && pointedLine && (
+                  <div>
+                    linha mais perto do dedo: {pointedLine.label} {priceOf(pointedLine.price)}
+                  </div>
+                )}
+                {bookLine && <div>{bookLine}</div>}
+                {volumeLine && <div>{volumeLine}</div>}
+              </>
             )}
-            {marks && marksAt(marks, shown.openTime).length > 0 && <span className="chart-legend-marks">{marksAt(marks, shown.openTime).join(" · ")}</span>}
-          </>
-        ) : (
-          <span className="muted">—</span>
+          </div>
+        </div>
+        <div className="chart-layers" role="group" aria-label="Camadas do gráfico">
+          {layers.map((l) => (
+            <button key={l.name} className={`chart-chip${l.on ? " chart-chip-on" : ""}`} aria-pressed={l.on} onClick={() => l.set(!l.on)}>
+              {l.name}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="chart-side">
+        <Fold id="leitura" title="Leitura" hint={stateHint(overlayState, (view && view.phrases[0] ? `candle das ${formatClock(view.phrases[0].openTime)}` : undefined))}>
+          <OverlayPanel overlay={overlay} feedStatus={feed.status} />
+        </Fold>
+
+        {overlay.module !== "off" && (
+          <Fold id="niveis" title="Níveis acima e abaixo" hint={stateHint(overlayState, (view?.levels ? `${view.levels.above.length} acima · ${view.levels.below.length} abaixo` : undefined))}>
+            <LevelsPanel levels={view?.levels} formatPrice={priceOf} />
+          </Fold>
         )}
-      </div>
 
-      <div className="chart-frame">
-        <CandleChart candles={feed.candles} interval={interval} priceDecimals={decimals} lines={lines} marks={marks} liquidity={liquidity.shown} volume={volume.shown}
-          onHover={(candle, price) => {
-            setHovered(candle);
-            setHoveredPrice(price);
-          }} />
-      </div>
+        {overlay.module !== "off" && (
+          <Fold id="linhas" title="Linhas do gráfico" hint={stateHint(overlayState, (view ? String(view.lines.length) : undefined))}>
+            {view ? <LinesTable lines={view.lines} formatPrice={priceOf} /> : <p className="muted">Sem linhas.</p>}
+          </Fold>
+        )}
 
-      <LiquidityPanel on={liquidityOn} onToggle={toggleLiquidity} floor={liquidityFloor} onFloor={setLiquidityFloor} liquidity={liquidity} hovered={hovered} hoveredPrice={hoveredPrice} />
+        <Fold id="livro" title="Livro (spot)" hint={stateHint(bookState, `piso ${liquidityFloor} BTC`)}>
+          <LiquidityPanel on={liquidityOn} floor={liquidityFloor} onFloor={setLiquidityFloor} liquidity={liquidity} />
+        </Fold>
 
-      <VolumePanel on={volumeOn} onToggle={toggleVolume} window={volumeWindow} onWindow={setVolumeWindow} full={volumeFulls[volumeWindow]} onFull={setVolumeFull} volume={volume} hoveredPrice={hoveredPrice} />
+        <Fold id="volume" title="Volume por preço" hint={stateHint(volumeState, WINDOW_NAMES[volumeWindow])}>
+          <VolumePanel on={volumeOn} window={volumeWindow} onWindow={setVolumeWindow} full={volumeFulls[volumeWindow]} onFull={setVolumeFull} volume={volume} />
+        </Fold>
 
-      <OverlayPanel overlay={overlay} feedStatus={feed.status} formatPrice={(v) => formatPrice(String(v), decimals)} />
-
-      {overlay.module !== "off" && (
-        <LevelsPanel levels={overlay.view?.kind === "ok" ? overlay.view.levels : undefined} formatPrice={(v) => formatPrice(v.toFixed(decimals), decimals)} />
-      )}
-
-      <footer className="chart-foot">
-        <section className="panel chart-days">
-          <h2 className="panel-title">Últimos {DAYS} dias (o dia vira 00:00 de Brasília)</h2>
+        <Fold id="dias" title={`Últimos ${DAYS} dias`} hint="vira 00:00 de Brasília">
           {days.data && days.data.length > 0 ? (
-            <table className="num">
+            <table className="num chart-days">
               <thead>
                 <tr>
                   <th>Dia</th>
@@ -278,10 +396,10 @@ export default function ChartPage() {
             <p className="muted">{days.error ? "Sem dados diários: a Binance não respondeu. Tentando de novo." : "Carregando…"}</p>
           )}
           {days.data && days.error && <p className="muted">Não foi possível atualizar; os valores acima podem ser de ontem.</p>}
-        </section>
-        <section className="panel chart-meta">
-          <h2 className="panel-title">Dados</h2>
-          <dl>
+        </Fold>
+
+        <Fold id="dados" title="Dados" hint="Binance spot · USDT">
+          <dl className="chart-meta">
             <dt>Tick mínimo</dt>
             <dd className="num">{meta.data ? meta.data.tickSize : meta.error ? "indisponível, tentando de novo" : "…"}</dd>
             <dt>Candles fechados carregados</dt>
@@ -291,8 +409,10 @@ export default function ChartPage() {
             <dt>Fonte</dt>
             <dd>Binance spot</dd>
           </dl>
-        </section>
-      </footer>
+        </Fold>
+      </div>
+      </div>
+      </>)}
     </div>
   );
 }
